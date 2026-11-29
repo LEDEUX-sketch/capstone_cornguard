@@ -115,7 +115,7 @@ showing Bukidnon's barangay boundaries over OpenStreetMap, with one dot per veri
   |---|---|
   | `map/outbreak-map.html` | The map page, ported from caps 3's `my-app/assets/map/outbreak-map.html` |
   | `map/leaflet/` | Leaflet 1.9.4 (`leaflet.js`, `leaflet.css`, marker images) |
-  | `geo/bukidnon-barangays.json` | 464 barangay polygons, 22 municipalities (433 KB) |
+  | `geo/bukidnon-barangays.json` | 464 barangay polygons, 22 municipalities (341 KB) |
 
   Boundaries and dots draw without internet; only the basemap tiles need it.
 - **Basemap:** OpenStreetMap by default. A **Map / Satellite** icon button (bottom-left, above zoom)
@@ -160,21 +160,29 @@ showing Bukidnon's barangay boundaries over OpenStreetMap, with one dot per veri
 
 ### Where `bukidnon-barangays.json` comes from
 
-It is caps 3's `my-app/assets/geo/bukidnon-barangays.json`, copied unchanged. Of the whole
-`barangay-boundaries-repository` (about 400 MB), this is the only data the heatmap needs:
+Since 2026-11-29 the app uses the same detailed file as the admin web
+(`admin-web/src/assets/bukidnon-barangays.json`, built by `admin-web/scripts/build-boundaries.mjs`):
 
-1. **Source:** the repository's 2023-10-24 snapshot, `2023-10-24/enriched_t0p005/adm4.geojson`
-   (42,048 barangays nationwide, simplified at 0.005°).
-2. **Filter:** only features with `ADM2_EN == "Bukidnon"`, which gives 464 polygons. The geometry is
-   identical to the repository's.
-3. **Trim:** the properties are cut down to `barangay` and `municipality`. 44 names were cleaned
-   up, for example "Imbatug (Pob.)" → "Imbatug". Municipality names stay official, for example
-   "City of Valencia".
+1. **Outlines:** Bukidnon's 464 barangays from the `hires` GeoJSON of
+   [philippines-json-maps](https://github.com/faeldon/philippines-json-maps) v1.1.1 (OCHA COD-AB from
+   NAMRIA and PSA, PSGC 3Q 2026). About 4× the detail of the earlier file (13,208 points, median 24
+   per barangay, against 6), so outlines follow roads and rivers more closely. Coordinates rounded to
+   6 decimal places.
+2. **Names:** unchanged from the earlier file below, so saved scans, farms, baselines and alerts keep
+   matching. A few names are spelled differently in the new source (e.g. "Kahaponan" for our
+   "Kahapunan"); the builder maps them and checks every barangay by location before writing.
+3. **Keep the two copies identical:** after rebuilding, copy the admin web's file here.
+
+The earlier file (and where the names come from) was caps 3's `my-app/assets/geo/bukidnon-barangays.json`:
+`barangay-boundaries-repository`'s 2023-10-24 snapshot, `enriched_t0p005/adm4.geojson` (simplified at
+0.005°), filtered to `ADM2_EN == "Bukidnon"` (464 polygons) and trimmed to `barangay` and
+`municipality`; 44 names were cleaned up, for example "Imbatug (Pob.)" → "Imbatug". Municipality names
+stay official, for example "City of Valencia".
 
 The rest of the repository isn't used: the RDF/PSGC history, the other administrative levels, and
 the Python toolchain. So it isn't copied into this repo. Licences and credits are in
 `THIRD_PARTY_NOTICES.md` at the repo root:
-- MIT for the repository
+- MIT for both repositories; CC BY-IGO for the OCHA COD-AB outlines
 - PSA and NAMRIA for the boundary data, also shown in the map's attribution
 - BSD-2 for Leaflet
 - ODbL for the OpenStreetMap tiles
