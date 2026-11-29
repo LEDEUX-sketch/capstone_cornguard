@@ -6,20 +6,21 @@
   <title>CornGuard Outbreak Map</title>
   <link rel="icon" href="data:," />
   <!--
-    Outbreak heatmap (UI redesign v2, "earth" palette). Loaded by MapFragment in a WebView.
+    Outbreak map (UI redesign v2). Loaded by MapFragment in a WebView.
       * Leaflet 1.9.4 and the NAMRIA/PSA barangay boundaries are bundled, so the map draws offline.
         Street tiles (OpenStreetMap) load at every zoom so the province view is not a blank page;
         the boundaries still draw offline. Satellite (Esri) stays opt-in. Choice in localStorage.
         KEEP IN SYNC with BasemapToggle in admin-web/src/pages/MapPage.tsx.
-      * Each barangay is coloured by its outbreak heat this week on a FIXED scale (backend
-        outbreakRules.heatIntensity; heatOf() below is the fallback copy — KEEP IN SYNC): Moderate
-        starts at 0.5 (2× its usual level), Severe at 0.8 (3×). Barangays still collecting data are
-        hatched ("Not enough data yet"). A soft glow at each centroid keeps small barangays visible;
-        overlapping glows take the maximum, never a sum.
-      * Disease report markers are not drawn for farmers (heat + "Your farm" only).
-      * Native bridge: window.updateMapData, setMapChrome, setBottomInset, setTheme,
-        setDiseaseFilter, selectArea (MapFragment -> page); CornGuardMap.onReady and
-        CornGuardMap.onAreaSelected (page -> MapFragment).
+      * One marker per verified disease report of the last 28 days (backend diagnosisRecords:mapReports):
+        shape + letter = disease, colour = that barangay's level for that disease this week
+        (Mild green, Moderate yellow-brown, Severe red; grey = reported 2-4 weeks ago). Other
+        farmers' reports arrive already moved to their barangay's centre (privacy); the farmer's own
+        keep their exact spot. No heat fill: barangays are outlines only (tap one for its level).
+        Markers, colours and sizes: KEEP IN SYNC with admin-web/src/pages/MapPage.tsx (markerSvg,
+        TIER_COLOR, spreadOffsets) and with values/colors.xml level_*.
+      * Native bridge: window.updateMapData({ stats?, farms?, reports? }), setMapChrome, setBottomInset, setTheme,
+        setDiseaseFilter, selectArea, clearSelection (MapFragment -> page); CornGuardMap.onReady and
+        CornGuardMap.onAreaSelected, onAreaCleared (page -> MapFragment).
       * Location search (top-left): bundled boundary names only.
         KEEP IN SYNC with admin-web/src/locationSearch.ts and MapPage.tsx's LocationSearch.
   -->
@@ -70,7 +71,6 @@
     .leaflet-top.leaflet-left { padding-top: 2px; }
     .leaflet-top.leaflet-left .search:not(.collapsed) { margin-top: calc(var(--chrome-top) + 8px); }
     .leaflet-bottom { padding-bottom: var(--chrome-bottom); transition: padding-bottom 0s; }
-    .cg-heat { pointer-events: none; }
 
     /* Controls: surface buttons with a border, 48px touch targets. The .leaflet-touch prefix beats
        leaflet.css's own touch rules (30px, 22px font), which otherwise win on a phone. */
@@ -84,6 +84,8 @@
     .leaflet-bar a:focus { background: var(--surface); color: var(--text); }
     .leaflet-bar a.leaflet-disabled { background: var(--surface); color: var(--text-3); opacity: .6; }
     .leaflet-container .leaflet-control-attribution { background: var(--surface); color: var(--text-2); font-size: 10px; opacity: .92; }
+    /* Credits stay visible but can't be tapped (OSM / Esri links would also leave the map); taps reach the map. */
+    .leaflet-container .leaflet-control-attribution { pointer-events: none; }
     .leaflet-container .leaflet-control-attribution a { color: var(--text-2); }
     .leaflet-bar a.basemap-toggle { display: flex; align-items: center; justify-content: center; }
     .leaflet-touch .leaflet-bar a.basemap-toggle { border-radius: 10px; }
@@ -114,18 +116,10 @@
     .legend.collapsed .legend-body { display: none; }
     .legend.collapsed .legend-toggle { display: block; }
     .legend-row { display: flex; align-items: center; gap: 8px; white-space: nowrap; line-height: 20px; margin-top: 4px; }
-    .legend-ramp { position: relative; height: 12px; border-radius: 3px; margin: 2px 0 0 0; width: 190px; }
-    .legend-ticks { position: relative; height: 30px; width: 190px; color: var(--text-2); font-size: 11px; }
-    .legend-ticks span { position: absolute; top: 2px; transform: translateX(-50%); white-space: nowrap; text-align: center; line-height: 13px; }
-    .legend-ticks span::before {
-      content: ""; position: absolute; left: 50%; top: -8px; width: 1px; height: 6px; background: var(--text);
-    }
-    .legend-ticks span.edge-left { transform: none; }
-    .legend-ticks span.edge-left::before { display: none; }
-    .legend-ticks span.edge-right { transform: translateX(-100%); text-align: right; }
-    .legend-ticks span.edge-right::before { display: none; }
+    .legend-section { margin-top: 8px; font-weight: 600; }
     .swatch { width: 16px; height: 16px; flex: none; display: block; border-radius: 3px; }
-    .swatch-hatch { border: 1px dashed var(--text-3); box-sizing: border-box; }
+    .cg-marker { background: none; border: none; }
+    .level-badge { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; }
     .legend-note { color: var(--text-3); margin-top: 6px; white-space: normal; line-height: 15px; }
 
     /* Location search. Its corner stacks above the bottom corners so results draw over the legend. */
@@ -175,6 +169,9 @@
     let geoJsonLayer = null;
     const barangayLayers = [];
     let latestStats = [];
+    // Verified disease reports of the last 28 days (privacy-safe positions from the backend).
+    let latestReports = [];
+    let reportLayer = null;
     // My Farms: the signed-in farmer's own farm pins (private; only their app receives them).
     let latestFarms = [];
     let farmLayer = null;
@@ -183,76 +180,87 @@
     let diseaseFilter = '';
     let selectedLayer = null;
 
-    // ---- Palette ("earth" v2; same values as values/colors.xml and admin.css §1) ----
-    const RAMP = {
-      light: [[0, '#EFDCA0'], [0.25, '#E3B85A'], [0.5, '#D08A26'], [0.8, '#B04F27'], [1, '#7A2417']],
-      dark: [[0, '#6B5226'], [0.25, '#A06C24'], [0.5, '#D08B33'], [0.8, '#F2A37F'], [1, '#FCD3C2']]
+    // ---- Severity colours: Mild green, Moderate yellow-brown, Severe red; grey = past report ----
+    // Marker fills use the light set in both themes (the street map underneath is always light);
+    // badges follow the theme. KEEP IN SYNC with values(-night)/colors.xml level_* and
+    // admin-web TIER_COLOR / admin.css .map-popup-level.
+    const LEVEL = {
+      light: { mild: ['#3F7F2C', '#FFFFFF'], moderate: ['#C9962B', '#1E1606'], severe: ['#C62828', '#FFFFFF'] },
+      dark: { mild: ['#7FBF63', '#0E1A09'], moderate: ['#D9AE45', '#1E1606'], severe: ['#EF6B5E', '#2A0E06'] }
     };
-    const HATCH = { light: { line: '#A39A85', bg: '#F4EFE2' }, dark: { line: '#7D7B6D', bg: '#1D2219' } };
+    const PAST_COLOR = '#696A5B';
+    const LEVEL_LABEL = { severe: 'Severe', moderate: 'Moderate', mild: 'Mild', past: 'Past (2–4 weeks)' };
     const OUTLINE = { light: '#CFC5AE', dark: '#3D4536' };
-    const SELECTED = { light: '#1E261C', dark: '#EDEBE3' };
     const BRAND = { light: '#2F5D3A', dark: '#8DBF72' };
     function theme() { return dark ? 'dark' : 'light'; }
 
-    function hexToRgb(h) { const n = parseInt(h.slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; }
-    function rgbToHex(c) { return '#' + c.map((v) => Math.round(v).toString(16).padStart(2, '0')).join(''); }
-    function rampColor(t) {
-      const stops = RAMP[theme()];
-      const x = Math.min(1, Math.max(0, t));
-      for (let i = 1; i < stops.length; i++) {
-        if (x <= stops[i][0]) {
-          const [a, ca] = stops[i - 1];
-          const [b, cb] = stops[i];
-          const f = (x - a) / (b - a);
-          const A = hexToRgb(ca), B = hexToRgb(cb);
-          return rgbToHex(A.map((v, k) => v + (B[k] - v) * f));
-        }
-      }
-      return stops[stops.length - 1][1];
-    }
-    // Outline 25% darker than the fill (25% lighter in dark mode, where the ramp gets lighter).
-    function strokeFor(fill) {
-      const c = hexToRgb(fill);
-      return rgbToHex(dark ? c.map((v) => v + (255 - v) * 0.25) : c.map((v) => v * 0.75));
-    }
-
-    // Fixed-scale heat for one stat row. Uses the backend's value; the formula below is a fallback
-    // for older backends. KEEP IN SYNC with heatIntensity in backend/convex/lib/outbreakRules.ts.
-    function heatOf(s) {
-      if (s.intensity !== undefined) return s.intensity;
-      if (s.monitoringStatus === 'collecting') return null;
-      const farms = Math.max(0, s.distinctFarms || 0);
-      if (farms === 0) return 0;
-      const clamp01 = (x) => Math.min(1, Math.max(0, x));
-      const moderateAt = Math.max(1, s.moderateAt != null ? s.moderateAt : 3);
-      const severeAt = Math.max(moderateAt + 1, s.severeAt != null ? s.severeAt : 5);
-      if (s.severityTier === 'severe') return 0.8 + 0.2 * clamp01((farms - severeAt) / severeAt);
-      if (s.severityTier === 'moderate') return 0.5 + 0.28 * clamp01((farms - moderateAt) / (severeAt - moderateAt));
-      return Math.min(0.45, 0.12 + 0.33 * farms / moderateAt);
-    }
+    // Marker shape + letter = which disease; size also tracks severity, so the map reads without
+    // relying on colour alone.
+    const DISEASE = {
+      northern_leaf_blight: { shape: 'circle', letter: 'B', name: 'Northern Leaf Blight' },
+      common_rust: { shape: 'square', letter: 'R', name: 'Common Rust' },
+      gray_leaf_spot: { shape: 'diamond', letter: 'G', name: 'Gray Leaf Spot' }
+    };
+    const UNKNOWN_DISEASE = { shape: 'circle', letter: '?', name: 'Disease' };
+    const MARKER_SIZE = { severe: 28, moderate: 24, mild: 20, past: 18 };
+    const DAY_MS = 24 * 60 * 60 * 1000;
 
     function areaKey(barangay, municipality) { return barangay + '||' + municipality; }
 
-    // { heat } for the hottest matching disease, { collecting: true } when only collecting rows
-    // match, or null (no reports this week).
-    let areaState = {};
-    function computeAreaState() {
-      areaState = {};
+    // Level of each barangay + disease this week, from the stats rows.
+    let tierByAreaDisease = {};
+    function computeTiers() {
+      tierByAreaDisease = {};
       latestStats.forEach((s) => {
-        if (diseaseFilter && s.diseaseCode !== diseaseFilter) return;
-        const key = areaKey(s.barangay, s.municipality);
-        const h = heatOf(s);
-        const st = areaState[key] || (areaState[key] = { heat: null, collecting: false });
-        if (h === null) st.collecting = true;
-        else if (h > 0 && (st.heat === null || h > st.heat)) st.heat = h;
+        tierByAreaDisease[areaKey(s.barangay, s.municipality) + '||' + s.diseaseCode] = s.severityTier;
       });
     }
-    function stateOf(layer) {
-      const p = layer.feature.properties;
-      const st = areaState[areaKey(p.barangay, p.municipality)];
-      if (!st) return null;
-      if (st.heat !== null) return { heat: st.heat };
-      return st.collecting ? { collecting: true } : null;
+    /** 'past' for reports 7-28 days old, otherwise its barangay + disease level (Mild if none yet). */
+    function severityOf(r) {
+      if (r.stage === 'recent') return 'past';
+      return tierByAreaDisease[areaKey(r.barangay, r.municipality) + '||' + r.diseaseCode] || 'mild';
+    }
+    function fillOf(sev) { return sev === 'past' ? [PAST_COLOR, '#FFFFFF'] : (LEVEL.light[sev] || LEVEL.light.mild); }
+
+    /** One marker as inline SVG (24x24 box): severity-coloured shape, white outline, readable letter. */
+    function markerSvg(d, fill, size, letterColor) {
+      const outline = 'stroke="#ffffff" stroke-width="2"';
+      const shape = {
+        circle: `<circle cx="12" cy="12" r="10" fill="${fill}" ${outline}/>`,
+        square: `<rect x="2.5" y="2.5" width="19" height="19" rx="4" fill="${fill}" ${outline}/>`,
+        diamond: `<rect x="4.4" y="4.4" width="15.2" height="15.2" rx="2.5" fill="${fill}" ${outline} transform="rotate(45 12 12)"/>`
+      }[d.shape];
+      return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" aria-hidden="true">${shape}` +
+        `<text x="12" y="16" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="11" ` +
+        `font-weight="700" fill="${letterColor}">${d.letter}</text></svg>`;
+    }
+    function markerIcon(diseaseCode, sev, offset) {
+      const size = MARKER_SIZE[sev] || MARKER_SIZE.mild;
+      const [fill, letter] = fillOf(sev);
+      const [dx, dy] = offset || [0, 0];
+      return L.divIcon({
+        className: 'cg-marker',
+        html: markerSvg(DISEASE[diseaseCode] || UNKNOWN_DISEASE, fill, size, letter),
+        iconSize: [size, size],
+        iconAnchor: [size / 2 - dx, size / 2 - dy],
+        popupAnchor: [dx, dy - size / 2]
+      });
+    }
+    // Reports at exactly the same point (e.g. two from one barangay, shown at its centre) fan out in
+    // a small ring, in screen pixels. KEEP IN SYNC with spreadOffsets in admin-web MapPage.tsx.
+    function spreadOffsets(reports) {
+      const groups = {};
+      reports.forEach((r, i) => { (groups[r.latitude + ',' + r.longitude] = groups[r.latitude + ',' + r.longitude] || []).push(i); });
+      const offsets = reports.map(() => [0, 0]);
+      Object.values(groups).forEach((idx) => {
+        if (idx.length < 2) return;
+        const radius = 10 + 3 * idx.length;
+        idx.forEach((i, k) => {
+          const angle = (2 * Math.PI * k) / idx.length - Math.PI / 2;
+          offsets[i] = [Math.round(radius * Math.cos(angle)), Math.round(radius * Math.sin(angle))];
+        });
+      });
+      return offsets;
     }
 
     // ---- Map ----
@@ -266,9 +274,9 @@
     // Zoom bottom-left under the Map/Satellite toggle (added later, so Leaflet stacks it above);
     // the top-left corner is the location search's alone.
     L.control.zoom({ position: 'bottomleft' }).addTo(map);
-    map.createPane('heatPane').style.zIndex = 350; // under the polygons (overlayPane, 400)
     map.attributionControl.setPrefix(false);
-    map.attributionControl.addAttribution('<a href="https://leafletjs.com">Leaflet</a> | Boundaries &copy; NAMRIA, PSA');
+    // Plain text: a tapped link navigated the map's WebView away with no way back.
+    map.attributionControl.addAttribution('Leaflet | Boundaries &copy; NAMRIA, PSA');
 
     function setMapChrome(top, bottom) {
       chrome.top = top || 0;
@@ -311,7 +319,7 @@
       dark = !!isDark;
       document.body.classList.toggle('dark', dark);
       restyleAll();
-      heatLayer.redraw();
+      renderReports();
       renderFarms();
       buildLegend();
     };
@@ -426,32 +434,24 @@
     };
     basemapControl.addTo(map);
 
-    // ---- Barangay polygons: heat fill, outline, selection ----
-    const HEAT_FILL_OPACITY = 0.78;
-    const HIGHLIGHT_COLOR = { light: '#2F5D80', dark: '#8FB8DA' }; // municipality search (info blue)
+    // ---- Barangay polygons: outline and selection only (no heat fill) ----
+    // Search highlight and tapped barangay: picked for the map underneath, not the theme (a muted
+    // blue on the street tiles was hard to see). Strong blue on the map, bright yellow on satellite,
+    // 2px. KEEP IN SYNC with admin-web/src/pages/MapPage.tsx highlightStyle.
+    function highlightColor() { return currentBasemap === 'satellite' ? '#FFD60A' : '#1A56DB'; }
     function styleFor(layer) {
-      const st = stateOf(layer);
       const satellite = currentBasemap === 'satellite';
-      let style;
-      if (st && st.heat !== undefined) {
-        const fill = rampColor(st.heat);
-        style = { fill: true, fillColor: fill, fillOpacity: HEAT_FILL_OPACITY, color: strokeFor(fill), opacity: 1, weight: 1 };
-      } else if (st && st.collecting) {
-        // Hatching is drawn by the heat layer underneath; the polygon adds the dashed outline.
-        style = { fill: true, fillOpacity: 0, color: HATCH[theme()].line, opacity: 1, weight: 1, dashArray: '4 3' };
-      } else {
-        // fill stays on (transparent) so the whole barangay is tappable. Over street tiles the
-        // outline needs more weight to stay readable.
-        const onTiles = map.hasLayer(streetLayer);
-        style = satellite
-          ? { fill: true, fillOpacity: 0, color: '#F6F3EA', opacity: 0.8, weight: 1.2 }
-          : { fill: true, fillOpacity: 0, color: onTiles ? '#5B5F52' : OUTLINE[theme()], opacity: onTiles ? 0.7 : 1, weight: onTiles ? 1.2 : 0.8 };
-      }
+      // fill stays on (transparent) so the whole barangay is tappable. Over street tiles the
+      // outline needs more weight to stay readable.
+      const onTiles = map.hasLayer(streetLayer);
+      let style = satellite
+        ? { fill: true, fillOpacity: 0, color: '#F6F3EA', opacity: 0.8, weight: 1.2 }
+        : { fill: true, fillOpacity: 0, color: onTiles ? '#5B5F52' : OUTLINE[theme()], opacity: onTiles ? 0.7 : 1, weight: onTiles ? 1.2 : 0.8 };
       if (highlightedLayers.includes(layer)) {
-        style = Object.assign({}, style, { color: HIGHLIGHT_COLOR[theme()], weight: 2.5, dashArray: null });
+        style = Object.assign({}, style, { color: highlightColor(), weight: 2, opacity: 1, dashArray: null });
       }
       if (layer === selectedLayer) {
-        style = Object.assign({}, style, { color: SELECTED[theme()], weight: 2.5, opacity: 1, dashArray: null });
+        style = Object.assign({}, style, { color: highlightColor(), weight: 2, opacity: 1, dashArray: null });
       }
       return style;
     }
@@ -488,135 +488,43 @@
       return true;
     };
 
-    // ---- Heat layer: hatching for "collecting" barangays + centroid glow (custom canvas) ----
-    // Glows are drawn opaque in ascending heat order on an offscreen canvas (so where they overlap
-    // the hotter one wins — a maximum, never a sum), then blurred onto the map in one pass.
-    // Radii from the design (px with the whole province ~600px wide, i.e. zoom 10); they grow
-    // half as fast as the map so the glow stays a hint around the barangay, not a new area.
-    const GLOW_RADIUS = { severe: 44, moderate: 34, mild: 24 };
-    const GLOW_REFERENCE_ZOOM = 10;
-    const GLOW_BLUR = 9;
-    const GLOW_ALPHA = 0.4;
-    function glowRadius(heat) {
-      const base = heat >= 0.8 ? GLOW_RADIUS.severe : heat >= 0.5 ? GLOW_RADIUS.moderate : GLOW_RADIUS.mild;
-      return base * Math.min(1.6, Math.pow(2, (map.getZoom() - GLOW_REFERENCE_ZOOM) / 2));
+    /** From MapFragment: drop the outline (another account signed in, or signed out). */
+    window.clearSelection = function () {
+      selectLayer(null, false);
+    };
+
+    // ---- Disease report markers ----
+    function reportPopupHtml(r, sev) {
+      const d = DISEASE[r.diseaseCode] || UNKNOWN_DISEASE;
+      const days = Math.max(0, Math.round((Date.now() - r.capturedAt) / DAY_MS));
+      const when = days === 0 ? 'today' : days === 1 ? '1 day ago' : days + ' days ago';
+      const [bg, fg] = sev === 'past' ? [PAST_COLOR, '#FFFFFF'] : (LEVEL[theme()][sev] || LEVEL[theme()].mild);
+      const level = sev === 'past'
+        ? 'Reported ' + when + ', no longer counted'
+        : `${escapeHtml(r.barangay)}'s ${escapeHtml(d.name)} level this week · reported ${when}`;
+      return `<div style="min-width:190px">
+        <div class="popup-title">${escapeHtml(d.name)}</div>
+        <div class="popup-meta">${escapeHtml(r.barangay)}, ${escapeHtml(r.municipality)}</div>
+        <div style="margin-top:6px"><span class="level-badge" style="background:${bg};color:${fg}">${LEVEL_LABEL[sev]}</span></div>
+        <div class="popup-note">${level}</div>
+      </div>`;
     }
-    const HeatLayer = L.Layer.extend({
-      onAdd: function (m) {
-        this._canvas = L.DomUtil.create('canvas', 'cg-heat');
-        this._glow = document.createElement('canvas');
-        m.getPane('heatPane').appendChild(this._canvas);
-        m.on('moveend zoomend resize viewreset', this._reset, this);
-        m.on('zoomstart', this._hide, this);
-        this._reset();
-      },
-      onRemove: function (m) {
-        L.DomUtil.remove(this._canvas);
-        m.off('moveend zoomend resize viewreset', this._reset, this);
-        m.off('zoomstart', this._hide, this);
-      },
-      redraw: function () { if (this._map) this._reset(); },
-      _hide: function () { this._canvas.style.visibility = 'hidden'; },
-      _reset: function () {
-        const m = this._map;
-        const size = m.getSize();
-        const ratio = window.devicePixelRatio || 1;
-        const w = Math.round(size.x * ratio), h = Math.round(size.y * ratio);
-        if (this._canvas.width !== w || this._canvas.height !== h) {
-          [this._canvas, this._glow].forEach((c) => { c.width = w; c.height = h; });
-          this._canvas.style.width = size.x + 'px';
-          this._canvas.style.height = size.y + 'px';
-        }
-        L.DomUtil.setPosition(this._canvas, m.containerPointToLayerPoint([0, 0]));
-        this._draw(ratio);
-        this._canvas.style.visibility = 'visible';
-      },
-      _draw: function (ratio) {
-        const m = this._map;
-        const ctx = this._canvas.getContext('2d');
-        ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
-        ctx.clearRect(0, 0, this._canvas.width, this._canvas.height);
-        if (!geoJsonLayer) return;
-        const viewBounds = m.getBounds().pad(0.2);
-        const hot = [];
-        const hatch = HATCH[theme()];
-        let pattern = null;
-        barangayLayers.forEach((layer) => {
-          const st = stateOf(layer);
-          if (!st || !viewBounds.intersects(layer.getBounds())) return;
-          if (st.heat !== undefined) { hot.push({ layer: layer, heat: st.heat }); return; }
-          // Collecting: diagonal hatch inside the polygon.
-          if (!pattern) pattern = ctx.createPattern(hatchTile(hatch, ratio), 'repeat');
-          ctx.save();
-          ctx.beginPath();
-          traceLayer(ctx, m, layer);
-          ctx.fillStyle = hatch.bg;
-          ctx.globalAlpha = 0.85;
-          ctx.fill('evenodd');
-          ctx.globalAlpha = 1;
-          ctx.setTransform(1, 0, 0, 1, 0, 0); // pattern in device pixels
-          ctx.fillStyle = pattern;
-          ctx.fill('evenodd');
-          ctx.restore();
-        });
-        if (hot.length === 0) return;
-        hot.sort((a, b) => a.heat - b.heat);
-        const g = this._glow.getContext('2d');
-        g.setTransform(ratio, 0, 0, ratio, 0, 0);
-        g.clearRect(0, 0, this._glow.width, this._glow.height);
-        hot.forEach((h) => {
-          const c = m.latLngToContainerPoint(centroidOf(h.layer));
-          g.beginPath();
-          g.arc(c.x, c.y, glowRadius(h.heat), 0, Math.PI * 2);
-          g.fillStyle = rampColor(h.heat);
-          g.fill();
-        });
-        ctx.save();
-        ctx.setTransform(1, 0, 0, 1, 0, 0);
-        ctx.globalAlpha = GLOW_ALPHA;
-        ctx.filter = 'blur(' + Math.round(GLOW_BLUR * ratio) + 'px)';
-        ctx.drawImage(this._glow, 0, 0);
-        ctx.restore();
-      }
-    });
-    function hatchTile(hatch, ratio) {
-      const s = Math.round(8 * ratio);
-      const c = document.createElement('canvas');
-      c.width = c.height = s;
-      const x = c.getContext('2d');
-      x.strokeStyle = hatch.line;
-      x.lineWidth = Math.max(1, ratio);
-      x.beginPath();
-      x.moveTo(0, s); x.lineTo(s, 0);
-      x.moveTo(-s / 2, s / 2); x.lineTo(s / 2, -s / 2);
-      x.moveTo(s / 2, s * 1.5); x.lineTo(s * 1.5, s / 2);
-      x.stroke();
-      return c;
-    }
-    // Rings of a Polygon / MultiPolygon layer, in container pixels.
-    function traceLayer(ctx, m, layer) {
-      const rings = [];
-      const collect = (latlngs) => {
-        if (latlngs.length && latlngs[0] instanceof L.LatLng) rings.push(latlngs);
-        else latlngs.forEach(collect);
-      };
-      collect(layer.getLatLngs());
-      rings.forEach((ring) => {
-        ring.forEach((ll, i) => {
-          const p = m.latLngToContainerPoint(ll);
-          if (i === 0) ctx.moveTo(p.x, p.y); else ctx.lineTo(p.x, p.y);
-        });
-        ctx.closePath();
+    function renderReports() {
+      if (reportLayer) map.removeLayer(reportLayer);
+      reportLayer = L.layerGroup();
+      const shown = latestReports.filter((r) => r.latitude != null && r.longitude != null &&
+        (!diseaseFilter || r.diseaseCode === diseaseFilter));
+      const offsets = spreadOffsets(shown);
+      shown.forEach((r, i) => {
+        const sev = severityOf(r);
+        L.marker([r.latitude, r.longitude], {
+          icon: markerIcon(r.diseaseCode, sev, offsets[i]),
+          zIndexOffset: sev === 'past' ? -1000 : sev === 'severe' ? 2000 : sev === 'moderate' ? 1000 : 0,
+          keyboard: false
+        }).bindPopup(() => reportPopupHtml(r, sev)).addTo(reportLayer);
       });
+      reportLayer.addTo(map);
     }
-    function centroidOf(layer) {
-      if (!layer._cgCenter) {
-        try { layer._cgCenter = layer.getCenter(); } catch (e) { layer._cgCenter = layer.getBounds().getCenter(); }
-      }
-      return layer._cgCenter;
-    }
-    const heatLayer = new HeatLayer();
-    heatLayer.addTo(map);
 
     // ---- Farms ----
     /** Map pin with a small house: the farmer's own farm (My Farms), not a disease report. */
@@ -644,7 +552,8 @@
       const icon = L.divIcon({ className: '', iconSize: [30, 38], iconAnchor: [15, 37], popupAnchor: [0, -34], html: farmSvg(30) });
       latestFarms.forEach((farm) => {
         if (farm.latitude == null || farm.longitude == null) return;
-        L.marker([farm.latitude, farm.longitude], { icon, zIndexOffset: 1000, keyboard: false })
+        // Under the report markers (0 and up), so a pin never hides the farmer's own report there.
+        L.marker([farm.latitude, farm.longitude], { icon, zIndexOffset: -500, keyboard: false })
           .bindPopup(() => farmPopupHtml(farm))
           .addTo(farmLayer);
       });
@@ -656,22 +565,22 @@
     let legendDiv = null;
     function buildLegend() {
       if (!legendDiv) return;
-      const stops = RAMP[theme()].map(([t, c]) => `${c} ${t * 100}%`).join(', ');
-      const hatch = HATCH[theme()];
-      const hatchCss = `background: repeating-linear-gradient(135deg, ${hatch.line} 0 1px, ${hatch.bg} 1px 5px)`;
+      const dot = (sev) => markerSvg({ shape: 'circle', letter: '' }, fillOf(sev)[0], 16, '#ffffff');
+      const shape = (code) => markerSvg(DISEASE[code], '#696A5B', 16, '#ffffff');
       legendDiv.innerHTML = `
         <h4 class="legend-toggle">Legend &#9656;</h4>
         <div class="legend-body">
           <h4>Outbreak level · last 7 days</h4>
-          <div class="legend-ramp" style="background: linear-gradient(90deg, ${stops})"></div>
-          <div class="legend-ticks">
-            <span class="edge-left" style="left:0">Mild</span>
-            <span style="left:50%">Moderate<br>2×</span>
-            <span style="left:80%">Severe<br>3×</span>
-          </div>
-          <div class="legend-row"><span class="swatch swatch-hatch" style="${hatchCss}"></span>Not enough data yet</div>
+          <div class="legend-row"><span class="swatch">${dot('severe')}</span>Severe (3× its usual)</div>
+          <div class="legend-row"><span class="swatch">${dot('moderate')}</span>Moderate (2× its usual)</div>
+          <div class="legend-row"><span class="swatch">${dot('mild')}</span>Mild</div>
+          <div class="legend-row"><span class="swatch">${dot('past')}</span>Reported 2–4 weeks ago</div>
+          <div class="legend-section">Disease</div>
+          <div class="legend-row"><span class="swatch">${shape('northern_leaf_blight')}</span>Northern Leaf Blight</div>
+          <div class="legend-row"><span class="swatch">${shape('common_rust')}</span>Common Rust</div>
+          <div class="legend-row"><span class="swatch">${shape('gray_leaf_spot')}</span>Gray Leaf Spot</div>
           <div class="legend-row"><span class="swatch" style="border-radius:0">${farmSvg(14)}</span>Your farm (only you see it)</div>
-          <div class="legend-note">Colour = the whole barangay compared with its usual level, not where farms are.</div>
+          <div class="legend-note">Other farmers' reports are shown at their barangay's centre, never at their farm.</div>
         </div>`;
     }
     legend.onAdd = function () {
@@ -694,7 +603,15 @@
         style: () => ({ fill: true, fillOpacity: 0, color: OUTLINE[theme()], weight: 0.8 }),
         onEachFeature: (feature, layer) => {
           barangayLayers.push(layer);
-          layer.on('click', () => selectLayer(layer, true));
+          // Tapping the selected barangay again clears the selection (the app then hides its sheet).
+          layer.on('click', () => {
+            if (layer === selectedLayer) {
+              selectLayer(null, false);
+              if (window.CornGuardMap && window.CornGuardMap.onAreaCleared) window.CornGuardMap.onAreaCleared();
+            } else {
+              selectLayer(layer, true);
+            }
+          });
         }
       }).addTo(map);
       buildSearchIndex();
@@ -917,18 +834,19 @@
 
     function render() {
       if (!ensurePolygons()) return;
-      computeAreaState();
+      computeTiers();
       restyleAll();
-      heatLayer.redraw();
+      renderReports();
       fitToLayer();
     }
 
-    /** Called by MapFragment with { stats?, farms? }; missing keys keep their last value. */
+    /** Called by MapFragment with { stats?, farms?, reports? }; missing keys keep their last value. */
     window.updateMapData = function (payload) {
       try {
         if (!payload) return;
         if (payload.stats) latestStats = payload.stats;
         if (payload.farms) latestFarms = payload.farms;
+        if (payload.reports) latestReports = payload.reports;
         render();
         if (payload.farms) renderFarms();
       } catch (e) {

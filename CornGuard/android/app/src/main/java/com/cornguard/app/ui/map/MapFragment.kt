@@ -18,6 +18,7 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import com.cornguard.app.R
 import com.cornguard.app.data.model.BarangayStat
 import com.cornguard.app.data.model.Farm
+import com.cornguard.app.data.model.MapReport
 import com.cornguard.app.databinding.FragmentMapBinding
 import com.cornguard.app.di.ServiceLocator
 import com.cornguard.app.model.DiseaseCode
@@ -60,6 +61,12 @@ class MapFragment : Fragment() {
     private var latestStats: List<BarangayStat>? = null
     /** The signed-in farmer's own farms (My Farms), drawn as private pins. */
     private var latestFarms: List<Farm> = emptyList()
+    /**
+     * Verified disease reports of the last 28 days, one dot each on the page. Other farmers' come
+     * from the backend already moved to their barangay's centre (privacy); the farmer's own keep
+     * their exact spot.
+     */
+    private var latestReports: List<MapReport> = emptyList()
     /** The barangay shown in the sheet: tapped on the map, else the farmer's profile barangay. */
     private var selectedArea by MapWebViewHolder::selectedArea
     /** null = all diseases. */
@@ -97,49 +104,52 @@ class MapFragment : Fragment() {
     }
 
     /**
-     * Collapsed 96dp (handle + barangay + level), expanded 286dp (330dp with Large text). The
-     * handle toggles on tap; dragging snaps to the nearer state (BottomSheetBehavior). While the
-     * sheet moves, the map's bottom inset follows it so Leaflet's legend and centre stay visible.
+     * Collapsed 96dp (handle + barangay + level); half-expanded 286dp (330dp with Large text);
+     * fully expanded up to just under the top row, so the whole sheet
+     * can be read. The sheet slides OVER the map's controls: the page's bottom inset stays at the
+     * collapsed height, so zoom, legend and attribution don't ride up with it.
      */
     private fun setUpSheet() {
         val sheetView = binding.mapReportsSheet
-        sheetView.layoutParams = sheetView.layoutParams.apply {
-            height = resources.getDimensionPixelSize(
+        sheetBehavior = BottomSheetBehavior.from(sheetView)
+        sheetBehavior.isFitToContents = false
+        binding.root.doOnLayout {
+            val b = _binding ?: return@doOnLayout
+            val half = resources.getDimensionPixelSize(
                 if (resources.configuration.fontScale >= LARGE_TEXT_SCALE) R.dimen.map_sheet_expanded_large_text
                 else R.dimen.map_sheet_expanded
             )
+            if (b.root.height > 0) sheetBehavior.halfExpandedRatio = (half.toFloat() / b.root.height).coerceIn(0.1f, 0.9f)
+            sheetBehavior.expandedOffset = b.mapHeader.bottom
         }
-        sheetBehavior = BottomSheetBehavior.from(sheetView)
         sheetBehavior.addBottomSheetCallback(object : BottomSheetBehavior.BottomSheetCallback() {
-            override fun onStateChanged(bottomSheet: View, newState: Int) {
-                updateHandleDescription()
-                pushBottomInset()
-            }
-
-            override fun onSlide(bottomSheet: View, slideOffset: Float) = pushBottomInset()
+            override fun onStateChanged(bottomSheet: View, newState: Int) = updateHandleDescription()
+            override fun onSlide(bottomSheet: View, slideOffset: Float) = Unit
         })
         binding.mapSheetHandle.setOnClickListener {
-            sheetBehavior.state = if (sheetBehavior.state == BottomSheetBehavior.STATE_EXPANDED) {
-                BottomSheetBehavior.STATE_COLLAPSED
-            } else {
+            sheetBehavior.state = if (sheetBehavior.state == BottomSheetBehavior.STATE_COLLAPSED) {
                 BottomSheetBehavior.STATE_EXPANDED
+            } else {
+                BottomSheetBehavior.STATE_COLLAPSED
             }
         }
         updateHandleDescription()
     }
 
     private fun updateHandleDescription() {
-        val expanded = sheetBehavior.state == BottomSheetBehavior.STATE_EXPANDED
+        val open = sheetBehavior.state != BottomSheetBehavior.STATE_COLLAPSED
         binding.mapSheetHandle.contentDescription =
-            getString(if (expanded) R.string.map_sheet_collapse else R.string.map_sheet_expand)
+            getString(if (open) R.string.map_sheet_collapse else R.string.map_sheet_expand)
     }
 
-    /** Visible sheet height in dp (= CSS px in the page); 0 while the sheet is hidden. */
+    /**
+     * The page's bottom inset in dp (= CSS px): the collapsed sheet's height, whatever the sheet's
+     * state (it overlays the map when opened further); 0 while the sheet is hidden.
+     */
     private fun visibleSheetDp(): Int {
         val b = _binding ?: return 0
-        val sheet = b.mapReportsSheet
-        if (sheet.visibility != View.VISIBLE) return 0
-        return ((b.root.height - sheet.top).coerceAtLeast(0) / resources.displayMetrics.density).toInt()
+        if (b.mapReportsSheet.visibility != View.VISIBLE) return 0
+        return (sheetBehavior.peekHeight / resources.displayMetrics.density).toInt()
     }
 
     /** [pan] = false when the sheet only hides/shows for the keyboard, so the map doesn't jump. */
@@ -198,7 +208,15 @@ class MapFragment : Fragment() {
         override fun onAreaSelected(area: Pair<String, String>) {
             if (_binding == null) return
             refreshSheet()
-            sheetBehavior.state = BottomSheetBehavior.STATE_EXPANDED
+            updateSheetVisibility() // back from hidden if the selection had been cleared
+            // The sheet stays where the farmer left it; its collapsed row already shows the
+            // tapped barangay's name and level.
+        }
+
+        override fun onAreaCleared() {
+            if (_binding == null) return
+            refreshSheet()
+            updateSheetVisibility() // nothing selected: the sheet is hidden completely
         }
 
         override fun onRendererGone() = recoverFromRendererLoss()
@@ -220,6 +238,7 @@ class MapFragment : Fragment() {
         if (firstLoad) pushChrome()
         pushData(latestStats)
         pushFarms(latestFarms)
+        pushReports(latestReports)
         pushSelection()
     }
 
@@ -254,6 +273,14 @@ class MapFragment : Fragment() {
         }
     }
 
+    /** Clears the kept map state (selection, filter, lists) and the page's filter to match. */
+    private fun resetMapState() {
+        MapWebViewHolder.clearState()
+        refreshPills()
+        evaluate("window.setDiseaseFilter(''); window.clearSelection()")
+        refreshSheet()
+    }
+
     @OptIn(ExperimentalCoroutinesApi::class)
     private fun observeAuthState() {
         viewLifecycleOwner.lifecycleScope.launch {
@@ -263,14 +290,18 @@ class MapFragment : Fragment() {
                     binding.mapSignedOut.visibility = if (signedIn) View.GONE else View.VISIBLE
                     updateSheetVisibility()
                     if (signedIn) {
-                        loadGisData(user!!.uid)
+                        val uid = user!!.uid
+                        // A different account: drop the previous user's selection, filter and
+                        // lists, so the map opens on this farmer's own barangay.
+                        if (MapWebViewHolder.ownerUid != uid) {
+                            resetMapState()
+                            MapWebViewHolder.ownerUid = uid
+                        }
+                        loadGisData(uid)
                     } else {
                         latestStats = emptyList()
-                        MapWebViewHolder.clearState()
-                        refreshPills()
-                        evaluate("window.setDiseaseFilter('')")
+                        resetMapState()
                         pushData(latestStats)
-                        refreshSheet()
                     }
                 }
             }
@@ -302,6 +333,21 @@ class MapFragment : Fragment() {
                     }
             }
         }
+        // Disease report dots (live; signed out the backend returns none).
+        viewLifecycleOwner.lifecycleScope.launch {
+            viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                ServiceLocator.authRepository.observeAuthState()
+                    .flatMapLatest { user ->
+                        if (user == null) flowOf(emptyList())
+                        else ServiceLocator.gisRepository.observeMapReports()
+                    }
+                    .catch { emit(emptyList()) }
+                    .collect { reports ->
+                        latestReports = reports
+                        pushReports(reports)
+                    }
+            }
+        }
     }
 
     /**
@@ -320,7 +366,9 @@ class MapFragment : Fragment() {
     }
 
     private fun updateSheetVisibility() {
-        binding.mapReportsSheet.visibility = if (signedIn && !keyboardOpen) View.VISIBLE else View.GONE
+        // Hidden while the keyboard is up, and while no barangay is selected (tap one to bring it back).
+        binding.mapReportsSheet.visibility =
+            if (signedIn && !keyboardOpen && selectedArea != null) View.VISIBLE else View.GONE
         binding.root.post { pushBottomInset(pan = false) }
     }
 
@@ -333,6 +381,11 @@ class MapFragment : Fragment() {
     private fun pushFarms(farms: List<Farm>) {
         if (!pageReady || _binding == null) return
         evaluate("window.updateMapData(${JSONObject().put("farms", farmsJson(farms))})")
+    }
+
+    private fun pushReports(reports: List<MapReport>) {
+        if (!pageReady || _binding == null) return
+        evaluate("window.updateMapData(${JSONObject().put("reports", reportsJson(reports))})")
     }
 
     private fun evaluate(script: String) {
@@ -356,11 +409,13 @@ class MapFragment : Fragment() {
                 R.string.map_area_format,
                 listOf(profile.barangay, profile.municipality).filter { it.isNotBlank() }.joinToString(", ")
             )
-            // The sheet opens on the farmer's own barangay until they tap another one.
-            if (selectedArea == null) {
+            // The sheet opens on the farmer's own barangay until they tap another one (unless they
+            // cleared the selection by tapping it again).
+            if (selectedArea == null && !MapWebViewHolder.selectionCleared) {
                 selectedArea = profile.barangay to profile.municipality
                 refreshSheet()
                 pushSelection()
+                updateSheetVisibility()
             }
 
             val areaFilter = "barangay" to profile.barangay
@@ -439,6 +494,22 @@ class MapFragment : Fragment() {
                     put("municipality", f.municipality)
                     f.latitude?.let { put("latitude", it) }
                     f.longitude?.let { put("longitude", it) }
+                })
+            }
+        }
+
+        private fun reportsJson(reports: List<MapReport>) = JSONArray().apply {
+            reports.forEach { r ->
+                put(JSONObject().apply {
+                    put("recordId", r.recordId)
+                    put("diseaseCode", r.diseaseCode)
+                    put("confidence", r.confidence)
+                    put("capturedAt", r.capturedAt)
+                    put("latitude", r.latitude)
+                    put("longitude", r.longitude)
+                    put("barangay", r.barangay)
+                    put("municipality", r.municipality)
+                    put("stage", r.stage)
                 })
             }
         }
