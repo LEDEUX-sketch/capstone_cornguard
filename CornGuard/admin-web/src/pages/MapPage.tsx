@@ -41,14 +41,15 @@ import {
 } from '../mapFilters';
 
 // Disease markers are an admin-only layer (off by default); the farmers' app shows heat only.
-// Marker fill = severity tier of that barangay+disease, from the "earth" level badges (same stops as
-// the heat ramp, so a marker and its barangay agree). Letter colour keeps 4.5:1 on each fill.
+// Marker fill = severity tier of that barangay+disease: Mild green, Moderate yellow-brown, Severe red
+// (same stops as the heat ramp, so a marker and its barangay agree). Letter colour keeps 4.5:1 on
+// each fill. KEEP IN SYNC with the app: outbreak-map.html LEVEL.light and values/colors.xml level_*.
 const TIER_COLOR: Record<string, string> = {
-  mild: '#e3b85a',
-  moderate: '#d08a26',
-  severe: '#b04f27',
+  mild: '#3f7f2c',
+  moderate: '#c9962b',
+  severe: '#c62828',
 };
-const TIER_LETTER: Record<string, string> = { mild: '#1e261c', moderate: '#1e261c', severe: '#ffffff' };
+const TIER_LETTER: Record<string, string> = { mild: '#ffffff', moderate: '#1e1606', severe: '#ffffff' };
 
 // Marker shape + letter = which disease. Replaces caps 3's coloured rings, which were hard to
 // tell apart against the fill colour.
@@ -124,7 +125,7 @@ function spreadOffsets(detections: { latitude: number; longitude: number }[]): [
  * heat scale with the Moderate / Severe cut-offs, "collecting data" hatching, the baseline outline
  * and, when that layer is on, the disease markers.
  */
-function Legend({ theme, showHeat, showMarkers }: { theme: Theme; showHeat: boolean; showMarkers: boolean }) {
+function Legend({ theme, showHeat, showMarkers, baseline }: { theme: Theme; showHeat: boolean; showMarkers: boolean; baseline: string }) {
   const map = useMap();
   useEffect(() => {
     const control = new L.Control({ position: 'bottomright' });
@@ -157,7 +158,7 @@ function Legend({ theme, showHeat, showMarkers }: { theme: Theme; showHeat: bool
         <h4 class="legend-toggle">Legend &#9656;</h4>
         <div class="legend-body">
           ${heatRows}
-          <div class="legend-row"><span class="swatch" style="box-sizing:border-box;border:2px solid ${monitoredColor(theme)};border-radius:3px"></span>Baseline set (click the area for details)</div>
+          <div class="legend-row"><span class="swatch" style="box-sizing:border-box;border:2px solid ${baseline};border-radius:3px"></span>Baseline set (click the area for details)</div>
           ${markerRows}
         </div>
       `;
@@ -173,7 +174,7 @@ function Legend({ theme, showHeat, showMarkers }: { theme: Theme; showHeat: bool
     return () => {
       control.remove();
     };
-  }, [map, theme, showHeat, showMarkers]);
+  }, [map, theme, showHeat, showMarkers, baseline]);
 
   return null;
 }
@@ -197,7 +198,17 @@ function FitBounds({ data }: { data: any }) {
 // whenever its identity changes, which would wipe the search highlight on every live data update.
 const OUTLINE: Record<Theme, string> = { light: '#cfc5ae', dark: '#3d4536' };
 const OUTLINE_ON_TILES = '#5b5f52';
-const monitoredColor = (theme: Theme) => (theme === 'dark' ? '#9ccb82' : '#2f5d3a');
+/**
+ * "Baseline set" outline. Picked for what's underneath, not only the UI theme: a pale green 2px line
+ * on the light street tiles (dark theme) was nearly invisible. Strong green on the street map,
+ * bright lime on satellite, the theme green on the plain boundaries. Green stays distinct from the
+ * blue/yellow search highlight and the heat ramp.
+ */
+function baselineColor(theme: Theme, satellite: boolean, onTiles: boolean) {
+  if (satellite) return '#b6f26b';
+  if (onTiles) return '#1e7b34';
+  return theme === 'dark' ? '#9ccb82' : '#2f5d3a';
+}
 
 function polygonStyle(opts: {
   heat: AreaHeat;
@@ -216,7 +227,8 @@ function polygonStyle(opts: {
     return { fill: true, fillOpacity: 0, color: HATCH[theme].line, opacity: 1, weight: 1, dashArray: '4 3' };
   }
   if (monitored) {
-    return { fill: true, fillOpacity: 0, color: satellite ? '#9ccb82' : monitoredColor(theme), opacity: 1, weight: 2, dashArray: undefined };
+    // Outline only (fill stays on but transparent, so the whole barangay is still clickable).
+    return { fill: true, fillOpacity: 0, color: baselineColor(theme, satellite, onTiles), opacity: 1, weight: 2, dashArray: undefined };
   }
   if (satellite) return { fill: true, fillOpacity: 0, color: '#f6f3ea', opacity: 0.8, weight: 1.2, dashArray: undefined };
   return {
@@ -338,7 +350,8 @@ function baselineRows(stats: any[]) {
 // street tiles in dark mode was nearly invisible. Strong blue on the map, bright yellow on satellite;
 // both stay distinct from the amber-to-red heat ramp.
 function highlightStyle(satellite: boolean): L.PathOptions {
-  return { color: satellite ? '#ffd60a' : '#1a56db', weight: 4, opacity: 1, dashArray: undefined };
+  // Same 2px as the "Baseline set" outline, so every highlight has the same weight.
+  return { color: satellite ? '#ffd60a' : '#1a56db', weight: 2, opacity: 1, dashArray: undefined };
 }
 
 /**
@@ -1112,7 +1125,7 @@ export default function MapPage() {
           ) : null}
           <BasemapToggle basemap={basemap} onChange={changeBasemap} />
           <FitBounds data={barangays as any} />
-          <Legend theme={theme} showHeat={showHeat} showMarkers={showMarkers} />
+          <Legend theme={theme} showHeat={showHeat} showMarkers={showMarkers} baseline={baselineColor(theme, basemap === 'satellite', onTiles)} />
 
           <GeoJSON
             ref={barangayLayerRef}

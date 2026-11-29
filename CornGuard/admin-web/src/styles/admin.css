@@ -55,7 +55,7 @@
   --disease-healthy: #2f5d3a;
 
   /* Outbreak intensity ramp (fixed scale; Moderate starts at 50%, Severe at 80%). */
-  --heat-0: #efdca0; --heat-25: #e3b85a; --heat-50: #d08a26; --heat-80: #b04f27; --heat-100: #7a2417;
+  --heat-0: #d9edc8; --heat-25: #6fae54; --heat-50: #c9962b; --heat-80: #c62828; --heat-100: #8e1414;
   --hatch-line: #a39a85; --hatch-bg: #f4efe2;
 
   --focus: #2f5d3a;
@@ -124,7 +124,7 @@
     --disease-blight: #5f8fd6;
     --disease-healthy: #9ccb82;
 
-    --heat-0: #6b5226; --heat-25: #a06c24; --heat-50: #d08b33; --heat-80: #f2a37f; --heat-100: #fcd3c2;
+    --heat-0: #34502a; --heat-25: #6aa84f; --heat-50: #d9ae45; --heat-80: #ef6b5e; --heat-100: #ffb3a8;
     --hatch-line: #7d7b6d; --hatch-bg: #1d2219;
 
     --focus: #9ccb82;
@@ -1372,14 +1372,15 @@ a:hover { text-decoration: underline; text-underline-offset: 2px; }
   display: inline-block; padding: 0 8px; border-radius: 999px; font-size: 11px; font-weight: 600;
   line-height: 18px; text-transform: capitalize;
 }
-.map-popup-level.mild { background: #e3b85a; color: #1e261c; }
-.map-popup-level.moderate { background: #d08a26; color: #1e261c; }
-.map-popup-level.severe { background: #b04f27; color: #ffffff; }
+/* Mild green, Moderate yellow-brown, Severe red: same as the app's level badges (values/colors.xml). */
+.map-popup-level.mild { background: #3f7f2c; color: #ffffff; }
+.map-popup-level.moderate { background: #c9962b; color: #1e1606; }
+.map-popup-level.severe { background: #c62828; color: #ffffff; }
 .map-popup-level.collecting { background: var(--hatch-bg); color: var(--text-2); border: 1px dashed var(--hatch-line); }
 @media (prefers-color-scheme: dark) {
-  .map-popup-level.mild { background: #a87326; color: #120d05; }
-  .map-popup-level.moderate { background: #d08b33; color: #120d05; }
-  .map-popup-level.severe { background: #f2a37f; color: #2a0e06; }
+  .map-popup-level.mild { background: #7fbf63; color: #0e1a09; }
+  .map-popup-level.moderate { background: #d9ae45; color: #1e1606; }
+  .map-popup-level.severe { background: #ef6b5e; color: #2a0e06; }
 }
 /* Intensity meter (selected barangay): fill to the heat, ticks at Moderate 50% and Severe 80%. */
 .heat-meter {
@@ -1640,6 +1641,9 @@ a:hover { text-decoration: underline; text-underline-offset: 2px; }
 }
 .map-card .leaflet-container .leaflet-control-attribution { background: var(--surface); color: var(--text-2); }
 .map-card .leaflet-container .leaflet-control-attribution a { color: var(--text-2); }
+/* Credits stay visible but can't be clicked (Leaflet / OpenStreetMap / Esri links would leave the map),
+   same as the app's map. */
+.map-card .leaflet-container .leaflet-control-attribution { pointer-events: none; }
 
 /* ─── Location search, top of the Baselines panel (MapPage LocationSearch) ───
    Themed like the rest of the admin (not the dark map overlays): it sits in the panel, not on the map. */
