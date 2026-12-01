@@ -40,9 +40,7 @@ export function Sidebar({ open, onClose }: { open: boolean; onClose: () => void 
   return (
     <aside id="admin-sidebar" className={`sidebar${open ? ' open' : ''}`} aria-label="Admin navigation">
       <div className="sidebar-brand">
-        <span className="brand-mark" aria-hidden="true">
-          <Icon name="corn" size={22} />
-        </span>
+        <img className="brand-logo" src="/logo.png" alt="" aria-hidden="true" />
         <span className="brand-text">
           <span className="brand-name">CornGuard</span>
           <span className="brand-sub">Admin console</span>

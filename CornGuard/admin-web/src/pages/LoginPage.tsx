@@ -85,7 +85,7 @@ export function AuthShell({ children }: { children: ReactNode }) {
     <div className="auth-page">
       <aside className="auth-brand" aria-hidden="true">
         <div className="auth-brand-inner">
-          <span className="brand-mark brand-mark-lg"><Icon name="corn" size={32} /></span>
+          <img className="brand-logo brand-logo-lg" src="/logo.png" alt="" />
           <h2>CornGuard Admin</h2>
           <p>Review leaf scans, monitor outbreak alerts and keep the farmer community healthy across Bukidnon.</p>
           <ul>
@@ -98,7 +98,7 @@ export function AuthShell({ children }: { children: ReactNode }) {
       <main className="auth-main">
         <div className="auth-card">
           <div className="auth-mobile-brand">
-            <span className="brand-mark"><Icon name="corn" size={22} /></span>
+            <img className="brand-logo" src="/logo.png" alt="" />
             <span className="brand-name">CornGuard Admin</span>
           </div>
           {children}

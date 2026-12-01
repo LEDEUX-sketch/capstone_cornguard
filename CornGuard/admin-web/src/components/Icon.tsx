@@ -44,7 +44,7 @@ const PATHS = {
   download: <><path d="M12 3v12" /><path d="m7 10 5 5 5-5" /><path d="M5 21h14" /></>,
   clock: <><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></>,
   /** CornGuard mark: corn cob silhouette in its husk. Filled, not stroked (see FILLED); the kernel
-   *  grooves are cut out with evenodd. Same shape as public/favicon.svg — keep in sync. */
+   *  grooves are cut out with evenodd. Was also the old favicon; the site now uses the team logo PNGs. */
   corn: <>
     <path fillRule="evenodd" d="M12 1.5c2.9 0 4.6 3.4 4.6 8.1 0 4.2-1.6 7.3-4.6 7.3s-4.6-3.1-4.6-7.3C7.4 4.9 9.1 1.5 12 1.5zM11.35 3.1h1.3v12.3h-1.3zM8.3 6.3h7.4v1.2H8.3zM7.95 9.4h8.1v1.2H7.95zM8.3 12.5h7.4v1.2H8.3z" />
     <path d="M12 22.7c-4.1-.4-7.9-3.6-8.8-9.9 3.5.7 6.4 3.3 7.8 6.9l1 3z" />
