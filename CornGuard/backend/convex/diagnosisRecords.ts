@@ -5,8 +5,7 @@ import { assertOwnerOrAdmin, currentUserId, requireActiveUser } from "./lib/acce
 import { HEALTHY, RECENT_MS, WINDOW_MS, scheduleRecompute } from "./barangayStats";
 import { areaKey } from "./outbreakAlerts";
 import { areaField } from "./schema";
-import { BARANGAY_CENTROIDS } from "./lib/barangayCentroids";
-import { locationFor } from "./lib/mapPrivacy";
+import { publicLocation, publicReporterName } from "./lib/mapPrivacy";
 import { logVerification } from "./lib/verificationLog";
 
 /** Cap for server-side aggregation — capstone scale, same bound the Firestore version used. */
@@ -178,13 +177,11 @@ export const stageOf = (capturedAt: number) => (capturedAt >= Date.now() - WINDO
 /**
  * One heatmap marker per verified disease report from the last 28 days (signed-in users only).
  *
- * Privacy: this is the general-audience map, so it never returns who reported something. A
- * viewer's own reports keep their exact farm coordinates (it's their own data); everyone else's
- * are coarsened to their barangay's approximate centroid, and dropped entirely if that barangay
- * has no known centroid — never shown at the exact pin. A farm's exact location is otherwise
- * private (see `users.farmsForUser`); this query must not be the one exception to that. Admins
- * who need the exact point and the reporter's identity (cluster investigation, dispute
- * resolution) use `admin.mapReports` instead, which is role-gated and unaffected by this change.
+ * Privacy (lib/mapPrivacy.ts): sharing a report is the farmer's consent to show it, so every
+ * shared report appears at its exact location with the reporter's profile name (no email, phone or
+ * id), and `mine` marks the viewer's own. The app tells the farmer this before they share. Farms
+ * themselves stay private (see `users.farmsForUser`), and unshared scans never reach the server.
+ * Admins use the role-gated `admin.mapReports` for full reporter details.
  */
 export const mapReports = query({
   args: {},
@@ -197,15 +194,15 @@ export const mapReports = query({
     await ctx.db.query("barangayDiseaseStats").collect();
     const records = await recentDiseaseReports(ctx, undefined);
     const out = [];
+    const names = new Map<Id<"users">, string | null>();
     for (const r of records) {
-      if (r.latitude === undefined || r.longitude === undefined) continue;
-      const location = locationFor(
-        BARANGAY_CENTROIDS,
-        { userId: r.userId, barangay: r.barangay, municipality: r.municipality, latitude: r.latitude, longitude: r.longitude },
-        viewerId,
-      );
-      if (!location) continue; // non-owner, and no centroid known for this barangay: drop it, never leak the exact pin.
+      // Shared reports show at their exact location for everyone, with the reporter's name only.
+      const location = publicLocation(r);
+      if (!location) continue;
+      if (!names.has(r.userId)) names.set(r.userId, publicReporterName(await ctx.db.get(r.userId)));
       out.push({
+        reporterName: names.get(r.userId) ?? null,
+        mine: r.userId === viewerId,
         stage: stageOf(r.capturedAt),
         recordId: r._id,
         diseaseCode: r.diseaseCode,

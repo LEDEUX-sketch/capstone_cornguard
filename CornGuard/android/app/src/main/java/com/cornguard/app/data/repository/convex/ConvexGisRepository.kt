@@ -133,7 +133,9 @@ class ConvexGisRepository(
                         longitude = it.longitude,
                         barangay = it.barangay,
                         municipality = it.municipality,
-                        stage = it.stage
+                        stage = it.stage,
+                        reporterName = it.reporterName,
+                        mine = it.mine
                     )
                 }
             }

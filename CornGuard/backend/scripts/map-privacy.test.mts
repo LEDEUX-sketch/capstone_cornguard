@@ -1,7 +1,7 @@
-// Unit tests for the map-privacy redaction rules (convex/lib/mapPrivacy.ts). Run: npm run test:rules
+// Unit tests for the public-map location rules (convex/lib/mapPrivacy.ts). Run: npm run test:rules
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { centroidFor, locationFor } from "../convex/lib/mapPrivacy.ts";
+import { centroidFor, publicLocation, publicReporterName } from "../convex/lib/mapPrivacy.ts";
 import { BARANGAY_CENTROIDS } from "../convex/lib/barangayCentroids.ts";
 
 // A barangay known to exist in the bundled boundaries (asserted, not assumed, so this test fails
@@ -17,43 +17,39 @@ test("centroidFor: unknown barangay returns null, not a guess", () => {
   assert.equal(centroidFor(BARANGAY_CENTROIDS, "Nowhere At All", "Nonexistent Town"), null);
 });
 
-test("locationFor: the viewer's own report keeps its exact coordinates", () => {
-  const report = {
-    userId: "user_1", barangay: KNOWN_BARANGAY, municipality: KNOWN_MUNICIPALITY,
-    latitude: 8.123456, longitude: 125.123456,
-  };
-  assert.deepEqual(locationFor(BARANGAY_CENTROIDS, report, "user_1"), { latitude: 8.123456, longitude: 125.123456 });
+test("publicLocation: a shared report is shown at its exact location, not moved to a centroid", () => {
+  assert.deepEqual(publicLocation({ latitude: 8.123456, longitude: 125.123456 }), { latitude: 8.123456, longitude: 125.123456 });
 });
 
-test("locationFor: someone else's report is coarsened to the barangay centroid, never the exact pin", () => {
-  const report = {
-    userId: "user_1", barangay: KNOWN_BARANGAY, municipality: KNOWN_MUNICIPALITY,
-    latitude: 8.123456, longitude: 125.123456,
-  };
-  const result = locationFor(BARANGAY_CENTROIDS, report, "user_2");
-  assert.notEqual(result, null);
-  assert.deepEqual(result, { latitude: KNOWN_POINT.lat, longitude: KNOWN_POINT.lng });
-  // It must not leak the exact farm coordinates to a non-owner under any circumstance.
-  assert.notEqual(result!.latitude, 8.123456);
-  assert.notEqual(result!.longitude, 125.123456);
+test("publicLocation: a report without coordinates is left off the map", () => {
+  assert.equal(publicLocation({}), null);
+  assert.equal(publicLocation({ latitude: 8.1 }), null);
+  assert.equal(publicLocation({ longitude: 125.1 }), null);
 });
 
-test("locationFor: a signed-out/anonymous viewer (empty id) is never treated as the owner", () => {
-  const report = {
-    userId: "user_1", barangay: KNOWN_BARANGAY, municipality: KNOWN_MUNICIPALITY,
-    latitude: 8.123456, longitude: 125.123456,
-  };
-  const result = locationFor(BARANGAY_CENTROIDS, report, "");
-  assert.notEqual(result, null);
-  assert.deepEqual(result, { latitude: KNOWN_POINT.lat, longitude: KNOWN_POINT.lng });
+test("publicLocation: (0, 0) and non-numbers are 'no fix', not a place", () => {
+  assert.equal(publicLocation({ latitude: 0, longitude: 0 }), null);
+  assert.equal(publicLocation({ latitude: Number.NaN, longitude: 125.1 }), null);
+  assert.equal(publicLocation({ latitude: 8.1, longitude: Number.POSITIVE_INFINITY }), null);
 });
 
-test("locationFor: someone else's report in an unknown barangay is dropped (null), not shown exactly", () => {
-  const report = {
-    userId: "user_1", barangay: "Nowhere At All", municipality: "Nonexistent Town",
-    latitude: 8.123456, longitude: 125.123456,
+test("publicLocation: returns only the coordinates, never other report fields (no identity)", () => {
+  const report = { latitude: 8.2, longitude: 125.2, userId: "user_1", reporterName: "Juan" } as {
+    latitude: number; longitude: number;
   };
-  assert.equal(locationFor(BARANGAY_CENTROIDS, report, "user_2"), null);
+  assert.deepEqual(Object.keys(publicLocation(report)!).sort(), ["latitude", "longitude"]);
+});
+
+test("publicReporterName: shows the profile name, trimmed", () => {
+  assert.equal(publicReporterName({ name: "  Juan Dela Cruz " }), "Juan Dela Cruz");
+});
+
+test("publicReporterName: no name means null, never the email or another contact detail", () => {
+  const user = { name: "", email: "juan@example.com", phone: "09171234567" } as { name?: string };
+  assert.equal(publicReporterName(user), null);
+  assert.equal(publicReporterName({ name: "   " }), null);
+  assert.equal(publicReporterName({}), null);
+  assert.equal(publicReporterName(null), null);
 });
 
 test("every generated centroid is a plausible Bukidnon-area lat/lng (sanity bound, not survey-grade)", () => {

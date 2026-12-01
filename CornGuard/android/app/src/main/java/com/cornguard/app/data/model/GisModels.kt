@@ -72,11 +72,14 @@ data class MapReport(
     val barangay: String,
     val municipality: String,
     /** "active" (last 14 days, counted in the level) or "recent" (14-28 days, drawn faded). */
-    val stage: String = "active"
-    // No reporter identity here by design: the backend's general mapReports query no longer
-    // returns it (privacy fix — see backend/convex/diagnosisRecords.ts). Coordinates on this
-    // model are the exact pin only for the viewer's own reports; everyone else's are already
-    // coarsened to a barangay-level point server-side before they ever reach the app.
+    val stage: String = "active",
+    /** Reporter's profile name, shown in the dot's popup; null if they have none. */
+    val reporterName: String? = null,
+    /** True for the viewer's own report ("Reported by you"). */
+    val mine: Boolean = false
+    // Sharing a report is the farmer's consent to show it at its exact location with their name
+    // (backend/convex/lib/mapPrivacy.ts); the result sheet says so before they share. Email and
+    // phone are never sent. Farm pins themselves stay private to their owner.
 )
 
 /**

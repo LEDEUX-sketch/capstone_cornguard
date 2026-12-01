@@ -140,9 +140,11 @@ data class MapReportDto(
     val latitude: Double,
     val longitude: Double,
     val barangay: String,
-    val municipality: String
-    // No reporter identity field: the backend's general mapReports query stopped sending one
-    // (privacy fix, see backend/convex/diagnosisRecords.ts).
+    val municipality: String,
+    /** Reporter's profile name only (never email/phone); null if they have none. */
+    val reporterName: String? = null,
+    /** True for the viewer's own report. */
+    val mine: Boolean = false
 )
 
 @Serializable

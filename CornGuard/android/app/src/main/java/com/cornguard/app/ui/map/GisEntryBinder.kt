@@ -9,7 +9,7 @@ import com.cornguard.app.databinding.ItemGisEntryBinding
 import com.cornguard.app.ui.common.DiseaseStyle
 import com.cornguard.app.ui.common.TimeFormat
 
-/** Shared row binding for the Map screen's two lists (verified outbreaks, nearby reports). */
+/** Shared row binding for the Map screen's two lists (verified disease reports, nearby reports). */
 internal object GisEntryBinder {
 
     fun bind(

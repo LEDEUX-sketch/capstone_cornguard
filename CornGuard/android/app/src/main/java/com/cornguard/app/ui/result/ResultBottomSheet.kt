@@ -108,6 +108,11 @@ class ResultBottomSheet : CornGuardBottomSheet() {
         b.resultFarmHint.visibility = if (open && signedIn && farms.isEmpty()) View.VISIBLE else View.GONE
         val label = selectedFarm?.let { farmLabel(it) } ?: getString(R.string.result_farm_none)
         b.resultFarmChooser.text = "$label  \u25BE"
+        // Shared reports show on everyone's map at their exact location: say so before sharing.
+        b.shareLocationNote.visibility = if (open && signedIn) View.VISIBLE else View.GONE
+        b.shareLocationNote.text = selectedFarm
+            ?.let { getString(R.string.result_share_location_farm, it.farmNameOrLabel) }
+            ?: getString(R.string.result_share_location_phone)
     }
 
     private fun farmLabel(farm: Farm) = getString(R.string.result_farm_option, farm.farmNameOrLabel, farm.barangay)

@@ -603,7 +603,7 @@ The result sheet slides up after every scan, and when a History item is tapped.
 #### M-MAP-01 · Signed-out card
 **Platform:** 📱 Mobile app
 **Steps:** 1. Sign out. 2. Dashboard → "Outbreak Map".
-**Expected result:** The map is visible behind a card: "Sign in to see verified outbreaks and community reports for your barangay." with a "Sign In" button. No report dots are shown.
+**Expected result:** The map is visible behind a card: "Sign in to see verified disease reports and community reports for your barangay." with a "Sign In" button. No report dots are shown.
 **Explanation:** Report dots are farm locations, so only signed-in users see them.
 **Result:** ☐ Pass ☐ Fail — Notes: ____________
 
@@ -645,7 +645,7 @@ The result sheet slides up after every scan, and when a History item is tapped.
 #### M-MAP-07 · "Reports near you" panel
 **Platform:** 📱 Mobile app
 **Steps:** 1. Tap the "Reports near you" header (or drag it up). 2. Scroll. 3. Tap the header again (or drag it down).
-**Expected result:** The panel rises and shows "Showing <your barangay, municipality>", a "VERIFIED OUTBREAKS" list and a "NEARBY REPORTS" list (or their empty messages: "No disease reports near you in the last 4 weeks." / "No community reports in your area yet."). Tapping again lowers it.
+**Expected result:** The panel rises and shows "Showing <your barangay, municipality>", a "VERIFIED DISEASE REPORTS" list and a "NEARBY REPORTS" list (or their empty messages: "No disease reports near you in the last 4 weeks." / "No community reports in your area yet."). Tapping again lowers it.
 **Explanation:** A text summary of the last 4 weeks of reports in the farmer's own barangay — in their own town only (many towns have a "Poblacion"). Healthy scans aren't listed.
 **Error/edge cases:** With no barangay in the profile: "Add your barangay to your profile to see nearby reports."
 **Result:** ☐ Pass ☐ Fail — Notes: ____________

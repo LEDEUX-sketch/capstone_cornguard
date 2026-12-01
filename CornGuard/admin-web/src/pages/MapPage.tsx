@@ -847,8 +847,8 @@ export default function MapPage() {
   // Individual verified reports — these are what get drawn as dots. The aggregated
   // stats below only supply each dot's severity tier now, not a polygon fill.
   // Admin-only query: exact coordinates + reporter name, for investigation. The general
-  // diagnosisRecords.mapReports (used by the farmer-facing app) no longer returns either —
-  // see its privacy note in backend/convex/diagnosisRecords.ts.
+  // diagnosisRecords.mapReports (used by the farmer-facing app) returns the same exact
+  // coordinates and the reporter's profile name only — see backend/convex/lib/mapPrivacy.ts.
   const detections = useQuery(api.admin.mapReports);
   const [map, setMap] = useState<L.Map | null>(null);
   const barangayLayerRef = useRef<L.GeoJSON>(null);

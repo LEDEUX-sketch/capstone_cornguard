@@ -82,6 +82,9 @@
     <string name="result_farm_option">%1$s · %2$s</string>
     <string name="result_farm_none">Not from a saved farm (use my Settings barangay)</string>
     <string name="result_farm_hint">Add your farms in Settings to file scans by farm.</string>
+    <!-- Shown before sharing: what sharing reveals on the Outbreak Map. -->
+    <string name="result_share_location_farm">Sharing puts this report on the Outbreak Map at %1$s\'s exact location, with your name, so nearby farmers can see who reported it and how close it is.</string>
+    <string name="result_share_location_phone">Sharing puts this report on the Outbreak Map at the exact spot where you scanned it, with your name, so nearby farmers can see who reported it and how close it is.</string>
     <string name="result_no_treatment">No reference content is available for this disease on this device yet.</string>
 
     <!-- Full details sheet -->
@@ -114,9 +117,9 @@
     <string name="map_title">Outbreak Map</string>
     <string name="map_heatmap_title">Outbreak Heatmap</string>
     <string name="map_sheet_title">Reports near you</string>
-    <string name="map_sign_in_prompt">Sign in to see verified outbreaks and community reports for your barangay.</string>
+    <string name="map_sign_in_prompt">Sign in to see verified disease reports and community reports for your barangay.</string>
     <string name="map_no_area_profile">Add your barangay to your profile to see nearby reports.</string>
-    <string name="map_verified_title">Verified Outbreaks</string>
+    <string name="map_verified_title">Verified disease reports</string>
     <string name="map_verified_empty">No disease reports near you in the last 4 weeks.</string>
     <string name="map_nearby_title">Nearby Reports</string>
     <string name="map_nearby_empty">No community reports in your area yet.</string>
@@ -163,7 +166,7 @@
     <string name="map_explain_none_filtered">No verified %1$s reports in this barangay in the last 7 days.</string>
     <string name="map_explain_also">Also reported: %1$s.</string>
     <string name="map_explain_other_item">%1$s (%2$s)</string>
-    <string name="map_privacy_note">Levels cover the whole barangay. Other farmers\' farm locations are never shown, and your farm pin is only visible to you.</string>
+    <string name="map_privacy_note">Levels cover the whole barangay. Shared reports show where they were scanned, with the farmer\'s name. Your farm pins are only visible to you.</string>
 
     <!-- Community -->
     <string name="community_title">Community Feed</string>
@@ -218,7 +221,7 @@
     <string name="onboarding_08_title">Know the disease</string>
     <string name="onboarding_08_body">Scroll down for causes, prevention and ① symptoms. ② shows the sources. Always confirm with your DA office or technician before spraying, and follow the product label.</string>
     <string name="onboarding_09_title">Help map outbreaks</string>
-    <string name="onboarding_09_body">① Share to Community adds this scan to the Outbreak Map so nearby farmers are warned. It does not create a post. You need to be signed in, have your barangay set, and be online. The scan is already saved on your phone.</string>
+    <string name="onboarding_09_body">① Share to Community adds this scan to the Outbreak Map so nearby farmers are warned. It shows at your farm\'s exact location (or where you scanned), with your name. It does not create a post. You need to be signed in, have your barangay set, and be online. The scan is already saved on your phone.</string>
     <string name="onboarding_10_title">Your scan history</string>
     <string name="onboarding_10_body">Every scan is kept here. ① Tap a card to see the result and treatment again. ② On device means it is only on your phone; Shared means it was added to the map. ③ deletes it from this phone; shared copies stay shared.</string>
     <string name="onboarding_11_title">The Community feed</string>
@@ -242,7 +245,7 @@
     <string name="onboarding_20_title">Find a place</string>
     <string name="onboarding_20_body">① Type a barangay or town in Bukidnon, then ② pick it from the list. The map flies there and selects it.</string>
     <string name="onboarding_21_title">Reports near you</string>
-    <string name="onboarding_21_body">① Drag this panel up to see ② verified outbreaks in your barangay, plus nearby reports from other farmers below them.</string>
+    <string name="onboarding_21_body">① Drag this panel up to see ② verified disease reports in your barangay, plus nearby reports from other farmers below them.</string>
     <string name="onboarding_22_title">Stay alerted</string>
     <string name="onboarding_22_body">Tap the bell on Home. ① A red alert means a possible outbreak near you; ② an amber one means cases are rising. Replies to your posts show here too. Tap one to open it; Mark all read appears when you have new ones.</string>
     <string name="onboarding_23_title">Your profile</string>
