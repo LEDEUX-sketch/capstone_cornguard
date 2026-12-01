@@ -1,20 +1,24 @@
 /**
- * Location/identity redaction for the public map (mapReports). Pure functions with no Convex
- * imports, so they can be unit-tested (scripts/map-privacy.test.mts).
+ * Location/identity rules for the public map (mapReports). Pure functions with no Convex imports,
+ * so they can be unit-tested (scripts/map-privacy.test.mts).
  *
- * The farms table already treats a farm's exact pin as private: `users.farmsForUser` returns []
- * for another user's farms. `diagnosisRecords.share` copies a farm's exact coordinates onto a
- * scan when it's shared from that farm, and the old `mapReports` re-exposed those exact
- * coordinates, plus the reporter's real name, to every signed-in user. This module is the fix:
- * mapReports keeps a viewer's own reports at full precision (it's their own data), and coarsens
- * everyone else's to their barangay's approximate centroid — never their exact farm location.
- * The reporter's name is dropped from the public response entirely; admins who need the exact
- * point and the reporter's identity (cluster investigation, dispute resolution) use the separate,
- * admin-gated `admin.mapReports` query instead, which does not call this module at all.
+ * The rule (agreed with the course instructor):
+ * - A farm's location is private. `users.farmsForUser` returns [] for another user's farms, and a
+ *   scan that hasn't been shared never leaves the phone.
+ * - Sharing a disease report is the farmer's consent to show it where it is. A shared report
+ *   appears on everyone's map at its exact location (the farm's pin when shared from a farm, else
+ *   the phone's location at the scan), so nearby farmers can see how close it is. The app says so
+ *   next to the Share button before the farmer taps it.
+ * - A shared report also shows the reporter's profile name (instructor's requirement), and only
+ *   that: never their email, phone or account id. The app says this next to the Share button too.
+ *   Admins who need more (cluster investigation, dispute resolution) use `admin.mapReports`.
+ *
+ * This replaces the Nov 2026 rule that moved everyone else's reports to the barangay centroid and
+ * hid the reporter: a centroid can't tell a farmer whether a report is next to their field.
  */
 
-// No imports here by design (same reason as lib/outbreakRules.ts): callers pass the centroid
-// table in, so this file stays a plain, dependency-free module the test file can import directly.
+// No imports here by design (same reason as lib/outbreakRules.ts): callers pass any tables in, so
+// this file stays a plain, dependency-free module the test file can import directly.
 
 export type MapPoint = { lat: number; lng: number };
 export type CentroidTable = Record<string, MapPoint>;
@@ -25,17 +29,23 @@ export function centroidFor(centroids: CentroidTable, barangay: string, municipa
 }
 
 /**
- * The location to show a viewer for one report: exact, if it's their own; otherwise the
- * barangay's approximate centroid. Returns null when the viewer isn't the owner and no centroid
- * is known for that barangay — callers must drop the report rather than fall back to the exact
- * coordinates, since this function exists specifically to never do that for someone else's report.
+ * Where a shared report is shown on the public map: its exact location, for every viewer.
+ * Returns null when the report has no usable coordinates, so callers leave it off the map.
  */
-export function locationFor(
-  centroids: CentroidTable,
-  report: { userId: string; barangay: string; municipality: string; latitude: number; longitude: number },
-  viewerId: string,
-): { latitude: number; longitude: number } | null {
-  if (report.userId === viewerId) return { latitude: report.latitude, longitude: report.longitude };
-  const centroid = centroidFor(centroids, report.barangay, report.municipality);
-  return centroid ? { latitude: centroid.lat, longitude: centroid.lng } : null;
+export function publicLocation(report: { latitude?: number; longitude?: number }): { latitude: number; longitude: number } | null {
+  const { latitude, longitude } = report;
+  if (latitude === undefined || longitude === undefined) return null;
+  if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return null;
+  // (0, 0) is "no fix" on some phones, not a real place in Bukidnon.
+  if (latitude === 0 && longitude === 0) return null;
+  return { latitude, longitude };
+}
+
+/**
+ * The name shown on a shared report: the reporter's profile name, trimmed. Null when they have
+ * none — never falls back to the email (unlike the admin pages), so contact details stay private.
+ */
+export function publicReporterName(user: { name?: string | null } | null): string | null {
+  const name = user?.name?.trim();
+  return name ? name : null;
 }

@@ -3,7 +3,9 @@
 // Key is "barangay||municipality", exactly as in the boundary file (same convention as
 // barangayNeighbors.ts). Each value is a vertex-average centroid of that barangay's polygon (or,
 // where that falls outside the outline, the nearest point inside it) — an approximate point, used
-// to coarsen a report's location for viewers who aren't its owner or an admin (see lib/mapPrivacy.ts).
+// to coarsen a report's location for viewers who aren't its owner or an admin. Not used by the public
+// map any more (shared reports show at their exact location, see lib/mapPrivacy.ts); kept as the
+// barangay reference point table.
 
 export const BARANGAY_CENTROIDS: Record<string, { lat: number; lng: number }> = {
   "Adtuyon||Pangantucan": { lat: 7.810961, lng: 124.854806 },

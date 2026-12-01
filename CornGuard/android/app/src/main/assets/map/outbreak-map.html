@@ -502,8 +502,11 @@
       const level = sev === 'past'
         ? 'Reported ' + when + ', no longer counted'
         : `${escapeHtml(r.barangay)}'s ${escapeHtml(d.name)} level this week · reported ${when}`;
+      // Reporter's profile name (shared with their consent; never email/phone).
+      const by = r.mine ? 'Reported by you' : r.reporterName ? 'Reported by ' + escapeHtml(r.reporterName) : 'Reported by a farmer';
       return `<div style="min-width:190px">
         <div class="popup-title">${escapeHtml(d.name)}</div>
+        <div class="popup-meta">${by}</div>
         <div class="popup-meta">${escapeHtml(r.barangay)}, ${escapeHtml(r.municipality)}</div>
         <div style="margin-top:6px"><span class="level-badge" style="background:${bg};color:${fg}">${LEVEL_LABEL[sev]}</span></div>
         <div class="popup-note">${level}</div>

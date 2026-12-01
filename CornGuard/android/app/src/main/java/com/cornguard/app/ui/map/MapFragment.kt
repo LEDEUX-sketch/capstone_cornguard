@@ -510,6 +510,8 @@ class MapFragment : Fragment() {
                     put("barangay", r.barangay)
                     put("municipality", r.municipality)
                     put("stage", r.stage)
+                    r.reporterName?.let { put("reporterName", it) }
+                    put("mine", r.mine)
                 })
             }
         }

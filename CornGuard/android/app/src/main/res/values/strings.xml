@@ -82,6 +82,9 @@
     <string name="result_farm_option">%1$s · %2$s</string>
     <string name="result_farm_none">Not from a saved farm (use my Settings barangay)</string>
     <string name="result_farm_hint">Add your farms in Settings to file scans by farm.</string>
+    <!-- Shown before sharing: what sharing reveals on the Outbreak Map. -->
+    <string name="result_share_location_farm">Sharing puts this report on the Outbreak Map at %1$s\'s exact location, with your name, so nearby farmers can see who reported it and how close it is.</string>
+    <string name="result_share_location_phone">Sharing puts this report on the Outbreak Map at the exact spot where you scanned it, with your name, so nearby farmers can see who reported it and how close it is.</string>
     <string name="result_no_treatment">No reference content is available for this disease on this device yet.</string>
 
     <!-- Full details sheet -->
@@ -218,7 +221,7 @@
     <string name="onboarding_08_title">Know the disease</string>
     <string name="onboarding_08_body">Scroll down for causes, prevention and ① symptoms. ② shows the sources. Always confirm with your DA office or technician before spraying, and follow the product label.</string>
     <string name="onboarding_09_title">Help map outbreaks</string>
-    <string name="onboarding_09_body">① Share to Community adds this scan to the Outbreak Map so nearby farmers are warned. It does not create a post. You need to be signed in, have your barangay set, and be online. The scan is already saved on your phone.</string>
+    <string name="onboarding_09_body">① Share to Community adds this scan to the Outbreak Map so nearby farmers are warned. It shows at your farm\'s exact location (or where you scanned), with your name. It does not create a post. You need to be signed in, have your barangay set, and be online. The scan is already saved on your phone.</string>
     <string name="onboarding_10_title">Your scan history</string>
     <string name="onboarding_10_body">Every scan is kept here. ① Tap a card to see the result and treatment again. ② On device means it is only on your phone; Shared means it was added to the map. ③ deletes it from this phone; shared copies stay shared.</string>
     <string name="onboarding_11_title">The Community feed</string>
