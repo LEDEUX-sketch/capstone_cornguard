@@ -9,8 +9,8 @@ import kotlinx.serialization.json.jsonPrimitive
 
 /**
  * GPS → barangay lookup over the Bukidnon barangay boundaries bundled at
- * `assets/geo/bukidnon-barangays.json` (464 polygons, 22 municipalities — see "Map data" in
- * android/README.md). Kotlin port of caps 3's `src/services/geo-service.ts`.
+ * `assets/geo/bukidnon-barangays.json` (464 polygons, 22 municipalities; the detailed outlines shared
+ * with the admin web — see "Where `bukidnon-barangays.json` comes from" in android/README.md). Kotlin port of caps 3's `src/services/geo-service.ts`.
  *
  * Pure JVM (kotlinx.serialization, no Android types), so it's unit-testable off-device.
  */

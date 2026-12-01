@@ -42,11 +42,11 @@
     <color name="disease_gray_leaf_spot">#28A886</color>
     <color name="disease_unknown">#B2B1A3</color>
 
-    <color name="level_mild_bg">#A87326</color>
-    <color name="level_mild_text">#120D05</color>
-    <color name="level_moderate_bg">#D08B33</color>
-    <color name="level_moderate_text">#120D05</color>
-    <color name="level_severe_bg">#F2A37F</color>
+    <color name="level_mild_bg">#7FBF63</color>
+    <color name="level_mild_text">#0E1A09</color>
+    <color name="level_moderate_bg">#D9AE45</color>
+    <color name="level_moderate_text">#1E1606</color>
+    <color name="level_severe_bg">#EF6B5E</color>
     <color name="level_severe_text">#2A0E06</color>
     <color name="level_collecting_bg">#1D2219</color>
     <color name="level_collecting_text">#C0BEB1</color>

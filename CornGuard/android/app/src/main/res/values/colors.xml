@@ -54,12 +54,13 @@
     <color name="disease_gray_leaf_spot">#1C9C7F</color>
     <color name="disease_unknown">#5B5F52</color>
 
-    <!-- Outbreak level badges (map sheet). Fixed intensity ramp, see assets/map/outbreak-map.html. -->
-    <color name="level_mild_bg">#E3B85A</color>
-    <color name="level_mild_text">#1E261C</color>
-    <color name="level_moderate_bg">#D08A26</color>
-    <color name="level_moderate_text">#1E261C</color>
-    <color name="level_severe_bg">#B04F27</color>
+    <!-- Outbreak level badges and map markers: Mild green, Moderate yellow-brown, Severe red.
+         KEEP IN SYNC with assets/map/outbreak-map.html (LEVEL) and admin-web TIER_COLOR / admin.css. -->
+    <color name="level_mild_bg">#3F7F2C</color>
+    <color name="level_mild_text">#FFFFFF</color>
+    <color name="level_moderate_bg">#C9962B</color>
+    <color name="level_moderate_text">#1E1606</color>
+    <color name="level_severe_bg">#C62828</color>
     <color name="level_severe_text">#FFFFFF</color>
     <color name="level_collecting_bg">#F4EFE2</color>
     <color name="level_collecting_text">#4B5446</color>

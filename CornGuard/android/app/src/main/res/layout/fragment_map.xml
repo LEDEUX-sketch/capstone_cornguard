@@ -1,9 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
     Outbreak map (UI redesign v2): full-height Leaflet heatmap in a WebView, floating back button
-    and title chip, and a bottom sheet (collapsed 96dp: handle + barangay + level; expanded
-    286dp / 330dp with Large text: disease pills, explanation, privacy note, then the earlier
-    "Reports near you" lists). MapFragment keeps the map's bottom inset in step with the sheet.
+    and title chip, and a bottom sheet (collapsed 96dp: handle + barangay + level; half-expanded
+    286dp / 330dp with Large text; fully expanded up to just under the top row: disease pills,
+    explanation, privacy note, then the earlier "Reports near you" lists). The sheet slides over
+    the map's controls; the map's bottom inset stays at the collapsed height.
 -->
 <androidx.coordinatorlayout.widget.CoordinatorLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
@@ -118,7 +119,7 @@
     <LinearLayout
         android:id="@+id/mapReportsSheet"
         android:layout_width="match_parent"
-        android:layout_height="@dimen/map_sheet_expanded"
+        android:layout_height="match_parent"
         android:background="@drawable/bg_sheet_top"
         android:elevation="12dp"
         android:orientation="vertical"

@@ -39,6 +39,8 @@ object MapWebViewHolder {
     interface Listener {
         fun onPageReady()
         fun onAreaSelected(area: Pair<String, String>)
+        /** The farmer tapped the selected barangay again: nothing is selected now. */
+        fun onAreaCleared()
         fun onRendererGone()
     }
 
@@ -63,8 +65,15 @@ object MapWebViewHolder {
     var pageReady = false
         private set
 
+    /**
+     * The signed-in user the state below belongs to. Another account signing in (e.g. log out and
+     * in as someone else while the Map tab wasn't open) must not inherit the previous selection.
+     */
+    var ownerUid: String? = null
     /** The barangay in the sheet (tapped, else the farmer's own); survives tab switches. */
     var selectedArea: Pair<String, String>? = null
+    /** The farmer cleared the selection: don't fall back to their own barangay until they tap one. */
+    var selectionCleared = false
     /** null = all diseases; the page keeps the same filter, so the pills must match it. */
     var diseaseFilter: String? = null
     var sheet: SheetCache? = null
@@ -96,7 +105,9 @@ object MapWebViewHolder {
     }
 
     fun clearState() {
+        ownerUid = null
         selectedArea = null
+        selectionCleared = false
         diseaseFilter = null
         sheet = null
     }
@@ -172,7 +183,17 @@ object MapWebViewHolder {
             }.getOrNull() ?: return
             main.post {
                 selectedArea = area
+                selectionCleared = false
                 listener?.onAreaSelected(area)
+            }
+        }
+
+        @JavascriptInterface
+        fun onAreaCleared() {
+            main.post {
+                selectedArea = null
+                selectionCleared = true
+                listener?.onAreaCleared()
             }
         }
     }

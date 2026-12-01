@@ -8,8 +8,10 @@ export type Theme = 'light' | 'dark';
 
 /** Fixed scale: Moderate starts at 0.5 (2× the usual level), Severe at 0.8 (3×). Never normalised. */
 export const RAMP: Record<Theme, [number, string][]> = {
-  light: [[0, '#efdca0'], [0.25, '#e3b85a'], [0.5, '#d08a26'], [0.8, '#b04f27'], [1, '#7a2417']],
-  dark: [[0, '#6b5226'], [0.25, '#a06c24'], [0.5, '#d08b33'], [0.8, '#f2a37f'], [1, '#fcd3c2']],
+  // Mild green, Moderate yellow-brown (0.5 = 2x usual), Severe red (0.8 = 3x usual). Same level
+  // colours as TIER_COLOR (MapPage.tsx) and the app (outbreak-map.html LEVEL, values/colors.xml).
+  light: [[0, '#d9edc8'], [0.25, '#6fae54'], [0.5, '#c9962b'], [0.8, '#c62828'], [1, '#8e1414']],
+  dark: [[0, '#34502a'], [0.25, '#6aa84f'], [0.5, '#d9ae45'], [0.8, '#ef6b5e'], [1, '#ffb3a8']],
 };
 export const HATCH: Record<Theme, { line: string; bg: string }> = {
   light: { line: '#a39a85', bg: '#f4efe2' },
