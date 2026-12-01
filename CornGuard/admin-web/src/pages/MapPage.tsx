@@ -2,6 +2,8 @@ import { useQuery } from 'convex/react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { MapContainer, TileLayer, GeoJSON, Marker, Popup, ZoomControl, useMap } from 'react-leaflet';
 import { api } from '../convex';
+// More detailed than the app's copy (philippines-json-maps "hires", same barangay names); rebuilt
+// with scripts/build-boundaries.mjs. Source and credits: THIRD_PARTY_NOTICES.md.
 // @ts-ignore
 import barangays from '../assets/bukidnon-barangays.json';
 import 'leaflet/dist/leaflet.css';
@@ -14,8 +16,6 @@ import {
   RAMP,
   areaHeat,
   currentTheme,
-  heatOf,
-  meterHtml,
   rampColor,
   strokeFor,
   type AreaHeat,
@@ -242,9 +242,6 @@ function useTheme(): Theme {
   return theme;
 }
 
-// Street tiles only from this zoom (barangay scale): the province view needs nothing but the bundled
-// boundaries. (The app now loads street tiles at every zoom; admins opt in with the toggle.)
-const TILE_MIN_ZOOM = 12;
 const MAX_ZOOM = 16;
 
 // ─── Basemap: Map (OSM, default) or Satellite (Esri imagery + place labels) ───
@@ -336,9 +333,13 @@ function baselineRows(stats: any[]) {
     .sort((a, b) => diseaseLabel(a.diseaseCode).localeCompare(diseaseLabel(b.diseaseCode)));
 }
 
-// The searched-for barangay or municipality: a blue outline only (no fill, so the heat stays
-// visible). Blue stays distinct from the heat ramp and the disease colours.
-const HIGHLIGHT_STYLE: L.PathOptions = { color: currentTheme() === 'dark' ? '#8fb8da' : '#2f5d80', weight: 3, dashArray: undefined };
+// The searched-for (or "Show on map") barangay or municipality: an outline only (no fill, so the
+// heat stays visible). Picked for the map underneath, not the UI theme: a light blue on the light
+// street tiles in dark mode was nearly invisible. Strong blue on the map, bright yellow on satellite;
+// both stay distinct from the amber-to-red heat ramp.
+function highlightStyle(satellite: boolean): L.PathOptions {
+  return { color: satellite ? '#ffd60a' : '#1a56db', weight: 4, opacity: 1, dashArray: undefined };
+}
 
 /**
  * Search field at the top of the Baselines panel: finds a barangay or municipality from the bundled
@@ -351,13 +352,16 @@ function LocationSearch({
   map,
   layerRef,
   highlightRef,
+  highlightStyle: styleForHighlight,
   onPick,
   autoFocus = false,
 }: {
   map: L.Map | null;
   layerRef: React.RefObject<L.GeoJSON>;
-  // Shared with the Baselines panel's "Show on map", so only one area is ever outlined blue.
+  // Shared with the Baselines panel's "Show on map", so only one area is ever outlined.
   highlightRef: React.MutableRefObject<L.Path[]>;
+  /** The outline for the current basemap (see highlightStyle). */
+  highlightStyle: () => L.PathOptions;
   onPick?: (entry: LocationEntry) => void;
   autoFocus?: boolean;
 }) {
@@ -399,7 +403,7 @@ function LocationSearch({
 
     const bounds = L.latLngBounds([]);
     matches.forEach((layer) => {
-      layer.setStyle(HIGHLIGHT_STYLE);
+      layer.setStyle(styleForHighlight());
       layer.bringToFront();
       bounds.extend(layer.getBounds());
     });
@@ -617,6 +621,20 @@ function undeterminedText(stat: any) {
     `${Math.min(stat?.historyScans ?? 0, WARMUP_SCANS)} of ${WARMUP_SCANS} earlier scans)`;
 }
 
+/** "1 farm" / "3 farms". */
+function farmsText(n: number) {
+  return `${n} farm${n === 1 ? '' : 's'}`;
+}
+
+/**
+ * A baseline in plain words, never as a decimal: "0.4 farms / week" read like a count of
+ * infected farms, so show "less than 1 a week" / "about 2 a week" instead.
+ */
+function usualText(baselineFarms: number) {
+  const b = Number(baselineFarms);
+  return b < 1 ? 'less than 1 a week' : `about ${Math.round(b)} a week`;
+}
+
 type BaselineArea = {
   key: string;
   barangay: string;
@@ -668,7 +686,7 @@ function BaselinePanel({
   open: boolean;
   setOpen: (open: boolean) => void;
   onShow: (area: BaselineArea) => void;
-  search: Pick<React.ComponentProps<typeof LocationSearch>, 'map' | 'layerRef' | 'highlightRef'>;
+  search: Pick<React.ComponentProps<typeof LocationSearch>, 'map' | 'layerRef' | 'highlightRef' | 'highlightStyle'>;
 }) {
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   // Set by the collapsed strip's search button: focus the search once the panel has opened.
@@ -721,7 +739,7 @@ function BaselinePanel({
         <span>
           <span className="baseline-panel-title">Baselines</span>
           <span className="baseline-panel-sub">
-            {areas.length} areas · {loading ? 'loading baselines…' : `${withBaseline} with a baseline`}
+            {loading ? 'Loading normal levels…' : `${withBaseline} of ${areas.length} areas ${withBaseline === 1 ? 'has' : 'have'} a normal level set`}
           </span>
         </span>
         <span aria-hidden="true" title="Collapse">&#9656;</span>
@@ -760,19 +778,20 @@ function BaselinePanel({
                   {hasBaseline ? (
                     <>
                       <p className="baseline-meta">
-                        From {borrowed ? `nearby areas (${borrowed.neighbourAreas ?? '?'} barangays), ` : ''}
-                        {weeks} week{weeks === 1 ? '' : 's'}{provisional ? ' · provisional' : ''}
+                        Based on {weeks} week{weeks === 1 ? '' : 's'} of reports
+                        {borrowed ? ` from ${borrowed.neighbourAreas ?? '?'} nearby barangays` : ''}
+                        {provisional ? ' · may still change' : ''}
                       </p>
                       {area.baselines.map((s) => (
                         <div key={s.diseaseCode} className="baseline-disease">
                           <div className="baseline-disease-row">
                             <strong>{diseaseLabel(s.diseaseCode)}</strong>
-                            <span>{Number(s.baselineFarms).toFixed(1)} farms / week</span>
+                            <span>Normal: {usualText(s.baselineFarms)}</span>
                           </div>
                           <div className="baseline-meta">
-                            This week {s.distinctFarms ?? 0}
-                            {s.moderateAt != null && <> · Moderate at {s.moderateAt}</>}
-                            {s.severeAt != null && <> · Severe at {s.severeAt}</>}
+                            This week: {farmsText(s.distinctFarms ?? 0)}
+                            {s.moderateAt != null && <> · Moderate if {s.moderateAt}+ farms</>}
+                            {s.severeAt != null && <> · Severe if {s.severeAt}+ farms</>}
                             {s.excludedWeeks > 0 && (
                               <> · {s.excludedWeeks} outbreak week{s.excludedWeeks === 1 ? '' : 's'} left out</>
                             )}
@@ -823,20 +842,10 @@ export default function MapPage() {
   // The blue-outlined area(s), from a search pick or the panel's "Show on map".
   const highlightedRef = useRef<L.Path[]>([]);
   const theme = useTheme();
-  // Layers: heat on, disease markers off (admin-only detail), street tiles only when zoomed in.
+  // Layers: heat on, disease markers off (admin-only detail), street map on.
   const [showHeat, setShowHeat] = useState(true);
   const [showMarkers, setShowMarkers] = useState(false);
   const [streetTiles, setStreetTiles] = useState(true);
-  const [zoom, setZoom] = useState(9);
-  useEffect(() => {
-    if (!map) return;
-    const onZoom = () => setZoom(map.getZoom());
-    onZoom();
-    map.on('zoomend', onZoom);
-    return () => {
-      map.off('zoomend', onZoom);
-    };
-  }, [map]);
 
   // Grouped per barangay for the polygon popup, and keyed per barangay+disease so each
   // dot picks up the tier for its own disease rather than the barangay's worst.
@@ -889,7 +898,8 @@ export default function MapPage() {
     return heat;
   }, [stats, filters]);
   const heatKey = [...heatByArea.entries()].map(([k, h]) => `${k}:${h && 'heat' in h ? h.heat.toFixed(3) : 'c'}`).join('|');
-  const onTiles = basemap === 'map' && streetTiles && zoom >= TILE_MIN_ZOOM;
+  // Street tiles at every zoom when ticked: a ticked box with a blank province view looked broken.
+  const onTiles = basemap === 'map' && streetTiles;
   // Everything styleFeature reads, through a ref (one function identity; see polygonStyle's note).
   const styleInputs = useRef({ heatByArea, theme, onTiles, showHeat });
   styleInputs.current = { heatByArea, theme, onTiles, showHeat };
@@ -913,7 +923,7 @@ export default function MapPage() {
       const path = layer as L.Path & { feature?: any };
       path.setStyle(styleFeature(path.feature));
       // Keep the search highlight's outline on top of the new fill.
-      if (highlightedRef.current.includes(path)) path.setStyle(HIGHLIGHT_STYLE);
+      if (highlightedRef.current.includes(path)) path.setStyle(highlightStyle(basemapRef.current === 'satellite'));
     });
   }, [monitoredKey, basemap, styleFeature, heatKey, theme, onTiles, showHeat]);
 
@@ -998,11 +1008,11 @@ export default function MapPage() {
       if (p && p.barangay === area.barangay && p.municipality === area.municipality) matches.push(layer);
     });
     if (matches.length === 0) return;
-    // Blue outline, as a search pick gets; replaces whatever was highlighted before.
+    // Same outline as a search pick gets; replaces whatever was highlighted before.
     highlightedRef.current.forEach((layer) => group.resetStyle(layer));
     const bounds = L.latLngBounds([]);
     matches.forEach((layer) => {
-      layer.setStyle(HIGHLIGHT_STYLE);
+      layer.setStyle(highlightStyle(basemapRef.current === 'satellite'));
       layer.bringToFront();
       bounds.extend(layer.getBounds());
     });
@@ -1029,7 +1039,9 @@ export default function MapPage() {
         <p className="map-summary" aria-live="polite">
           <span className="map-summary-dot" aria-hidden="true" />
           {detections
-            ? (filtering ? <><strong>{visible.length}</strong> of {reportCount} verified reports match</> : <><strong>{reportCount}</strong> verified reports</>)
+            ? (filtering
+              ? <><strong>{visible.length}</strong> of {reportCount} verified reports match · last 28 days, in total</>
+              : <><strong>{reportCount}</strong> verified report{reportCount === 1 ? '' : 's'} · last 28 days, in total</>)
             : 'Loading reports…'}
           {showMarkers ? ' · shown as markers' : ''}
         </p>
@@ -1037,8 +1049,8 @@ export default function MapPage() {
           <legend className="sr-only">Map layers</legend>
           <label><input type="checkbox" checked={showHeat} onChange={(e) => setShowHeat(e.target.checked)} /> Heat</label>
           <label><input type="checkbox" checked={showMarkers} onChange={(e) => setShowMarkers(e.target.checked)} /> Disease markers</label>
-          <label title={`Street map tiles load from zoom ${TILE_MIN_ZOOM}; the province view uses the bundled boundaries only.`}>
-            <input type="checkbox" checked={streetTiles} onChange={(e) => setStreetTiles(e.target.checked)} /> Street tiles (on zoom)
+          <label title="Show the OpenStreetMap street map under the barangay boundaries.">
+            <input type="checkbox" checked={streetTiles} onChange={(e) => setStreetTiles(e.target.checked)} /> Street map
           </label>
         </fieldset>
       </div>
@@ -1071,8 +1083,8 @@ export default function MapPage() {
         >
           {/* Zoom bottom-left, as on the app's map. */}
           <ZoomControl position="bottomleft" />
-          {/* Satellite stays on demand (the toggle). Street tiles only from TILE_MIN_ZOOM: the
-              province view is the bundled boundaries alone, with no tile requests. */}
+          {/* Satellite stays on demand (the toggle). Street tiles whenever "Street map" is ticked;
+              unticked, the map is the bundled boundaries alone, with no tile requests. */}
           {basemap === 'satellite' ? (
             <>
               {/* Esri's URL order is {y}/{x}. */}
@@ -1118,9 +1130,8 @@ export default function MapPage() {
 
                 const esc = (v: unknown) => String(v ?? '').replace(/[&<>"']/g, (c) =>
                   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
-                const t = currentTheme();
                 const level = (stat: any) => stat.monitoringStatus === 'collecting'
-                  ? '<span class="map-popup-level collecting">Undetermined</span>'
+                  ? '<span class="map-popup-level collecting">Not enough data yet</span>'
                   : `<span class="map-popup-level ${stat.severityTier}">${esc(stat.severityTier)}</span>`;
                 let popupContent = `
                   <div class="map-popup">
@@ -1129,20 +1140,21 @@ export default function MapPage() {
                 `;
 
                 if (bStats && bStats.length > 0) {
+                  // One plain sentence per disease: how many farms this week, and what is normal.
+                  // Thresholds and history live in the Baselines panel.
                   bStats.forEach((stat) => {
-                    const heat = heatOf(stat);
+                    const farms = `${farmsText(stat.distinctFarms ?? 0)} reported it in the last 7 days.`;
+                    const usual = stat.monitoringStatus !== 'collecting' && stat.baselineFarms != null
+                      ? ` Normal: ${usualText(stat.baselineFarms)}.`
+                      : '';
                     popupContent += `
                       <hr class="map-popup-rule" />
                       <div class="map-popup-row"><strong>${esc(diseaseLabel(stat.diseaseCode))}</strong>${level(stat)}</div>
-                      ${meterHtml(heat, t)}
                       <div class="map-popup-body">
+                        ${esc(farms + usual)}
                         ${stat.monitoringStatus === 'collecting'
-                          ? `<span class="map-popup-muted">${esc(undeterminedText(stat))}</span><br/>`
-                          : `${heat !== null ? `<strong>Intensity:</strong> ${Math.round(heat * 100)}% <span class="map-popup-muted">(Moderate 50% · Severe 80%)</span><br/>` : ''}
-                             ${stat.baselineFarms != null ? `<strong>Usual:</strong> ${stat.baselineFarms.toFixed(1)} farms / week${stat.monitoringStatus === 'provisional' ? ' <span class="map-popup-muted">(provisional)</span>' : ''}<br/>` : ''}
-                             <strong>Moderate at / Severe at:</strong> ${stat.moderateAt ?? '—'} / ${stat.severeAt ?? '—'} farms<br/>`}
-                        <strong>Farms (7 days):</strong> ${stat.distinctFarms}${stat.lastWeekFarms != null ? ` <span class="map-popup-muted">· last week ${stat.lastWeekFarms}</span>` : ''}<br/>
-                        <strong>Total reports:</strong> ${stat.rawReportCount}
+                          ? `<br/><span class="map-popup-muted">${esc(undeterminedText(stat))}</span>`
+                          : ''}
                       </div>
                     `;
                   });
@@ -1153,11 +1165,6 @@ export default function MapPage() {
                   `;
                 }
 
-                // Usual levels live in the Baselines panel beside the map; just point there.
-                if (hasBaseline(allStats)) {
-                  popupContent += `<hr class="map-popup-rule" />
-                    <span class="map-popup-baseline">Baseline set · see the Baselines panel for usual levels</span>`;
-                }
                 popupContent += `</div>`;
                 return popupContent;
               });
@@ -1216,7 +1223,7 @@ export default function MapPage() {
         open={panelOpen}
         setOpen={setPanelOpen}
         onShow={showArea}
-        search={{ map, layerRef: barangayLayerRef, highlightRef: highlightedRef }}
+        search={{ map, layerRef: barangayLayerRef, highlightRef: highlightedRef, highlightStyle: () => highlightStyle(basemapRef.current === 'satellite') }}
       />
       </div>
 
