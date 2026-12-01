@@ -11,13 +11,18 @@
         Street tiles (OpenStreetMap) load at every zoom so the province view is not a blank page;
         the boundaries still draw offline. Satellite (Esri) stays opt-in. Choice in localStorage.
         KEEP IN SYNC with BasemapToggle in admin-web/src/pages/MapPage.tsx.
-      * One marker per verified disease report of the last 28 days (backend diagnosisRecords:mapReports):
-        shape + letter = disease, colour = that barangay's level for that disease this week
-        (Mild green, Moderate yellow-brown, Severe red; grey = reported 2-4 weeks ago). Other
-        farmers' reports arrive already moved to their barangay's centre (privacy); the farmer's own
-        keep their exact spot. No heat fill: barangays are outlines only (tap one for its level).
-        Markers, colours and sizes: KEEP IN SYNC with admin-web/src/pages/MapPage.tsx (markerSvg,
-        TIER_COLOR, spreadOffsets) and with values/colors.xml level_*.
+      * Two views, switched with the "Heat | Dots" chip top-left (remembered in localStorage cg.mapView):
+        - Heat (default): each barangay is filled by this week's outbreak level on a FIXED scale
+          (backend outbreakRules.heatIntensity; heatOf() is the fallback copy), Mild green, Moderate
+          yellow-brown from 0.5 (2x its usual), Severe red from 0.8 (3x). Barangays still collecting
+          data are hatched; a soft glow at each centroid keeps small barangays visible. Same look as
+          the admin web: KEEP IN SYNC with admin-web/src/heatmap.ts (RAMP, HATCH, heatOf, HeatLayer).
+        - Dots: one marker per verified disease report of the last 28 days (backend
+          diagnosisRecords:mapReports): shape + letter = disease, colour = that barangay's level for
+          that disease this week (grey = reported 2-4 weeks ago), barangays as outlines only.
+          Markers, colours and sizes: KEEP IN SYNC with admin-web/src/pages/MapPage.tsx (markerSvg,
+          TIER_COLOR, spreadOffsets) and with values/colors.xml level_*.
+        The farmer's own farm pins, the selection and the search highlight show in both views.
       * Native bridge: window.updateMapData({ stats?, farms?, reports? }), setMapChrome, setBottomInset, setTheme,
         setDiseaseFilter, selectArea, clearSelection (MapFragment -> page); CornGuardMap.onReady and
         CornGuardMap.onAreaSelected, onAreaCleared (page -> MapFragment).
@@ -117,6 +122,29 @@
     .legend.collapsed .legend-toggle { display: block; }
     .legend-row { display: flex; align-items: center; gap: 8px; white-space: nowrap; line-height: 20px; margin-top: 4px; }
     .legend-section { margin-top: 8px; font-weight: 600; }
+    .legend-ramp { position: relative; height: 12px; border-radius: 3px; margin: 2px 0 0 0; width: 190px; }
+    .legend-ticks { position: relative; height: 30px; width: 190px; color: var(--text-2); font-size: 11px; }
+    .legend-ticks span { position: absolute; top: 2px; transform: translateX(-50%); white-space: nowrap; text-align: center; line-height: 13px; }
+    .legend-ticks span::before {
+      content: ""; position: absolute; left: 50%; top: -8px; width: 1px; height: 6px; background: var(--text);
+    }
+    .legend-ticks span.edge-left { transform: none; }
+    .legend-ticks span.edge-left::before { display: none; }
+    .swatch-hatch { box-sizing: border-box; }
+    .cg-heat { pointer-events: none; }
+
+    /* Heat | Dots chip: right of the closed search button, same 48px height. */
+    .leaflet-top.leaflet-left .view-chip { clear: none; }
+    .view-chip {
+      display: flex; height: 48px; padding: 4px; box-sizing: border-box; gap: 2px;
+      background: var(--surface); border: 1px solid var(--border-strong); border-radius: 10px; box-shadow: var(--shadow);
+    }
+    .view-chip button {
+      border: none; border-radius: 7px; background: transparent; color: var(--text-2);
+      font: inherit; font-size: 14px; font-weight: 600; padding: 0 14px; min-width: 56px;
+    }
+    .view-chip button[aria-checked="true"] { background: var(--brand); color: var(--surface); }
+    .search:not(.collapsed) ~ .view-chip { display: none; }
     .swatch { width: 16px; height: 16px; flex: none; display: block; border-radius: 3px; }
     .cg-marker { background: none; border: none; }
     .level-badge { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; }
@@ -207,6 +235,78 @@
 
     function areaKey(barangay, municipality) { return barangay + '||' + municipality; }
 
+    // ---- Heat palette and rules: KEEP IN SYNC with admin-web/src/heatmap.ts ----
+    // Fixed scale: Moderate starts at 0.5 (2x the usual level), Severe at 0.8 (3x). Never normalised.
+    const RAMP = {
+      light: [[0, '#d9edc8'], [0.25, '#6fae54'], [0.5, '#c9962b'], [0.8, '#c62828'], [1, '#8e1414']],
+      dark: [[0, '#34502a'], [0.25, '#6aa84f'], [0.5, '#d9ae45'], [0.8, '#ef6b5e'], [1, '#ffb3a8']]
+    };
+    const HATCH = { light: { line: '#a39a85', bg: '#f4efe2' }, dark: { line: '#7d7b6d', bg: '#1d2219' } };
+    const HEAT_FILL_OPACITY = 0.78;
+    function hexToRgb(h) { const n = parseInt(h.slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; }
+    function rgbToHex(c) { return '#' + c.map((v) => Math.round(v).toString(16).padStart(2, '0')).join(''); }
+    function rampColor(t) {
+      const stops = RAMP[theme()];
+      const x = Math.min(1, Math.max(0, t));
+      for (let i = 1; i < stops.length; i++) {
+        if (x <= stops[i][0]) {
+          const [a, ca] = stops[i - 1];
+          const [b, cb] = stops[i];
+          const f = (x - a) / (b - a);
+          const A = hexToRgb(ca), B = hexToRgb(cb);
+          return rgbToHex(A.map((v, k) => v + (B[k] - v) * f));
+        }
+      }
+      return stops[stops.length - 1][1];
+    }
+    // Outline 25% darker than the fill (25% lighter in dark mode, where the ramp gets lighter).
+    function strokeFor(fill) {
+      const c = hexToRgb(fill);
+      return rgbToHex(dark ? c.map((v) => v + (255 - v) * 0.25) : c.map((v) => v * 0.75));
+    }
+    // The backend's heat when sent; otherwise the same formula (older backends). null = collecting.
+    // KEEP IN SYNC with heatIntensity in backend/convex/lib/outbreakRules.ts.
+    function heatOf(s) {
+      if (s.intensity !== undefined) return s.intensity;
+      if (s.monitoringStatus === 'collecting') return null;
+      const farms = Math.max(0, s.distinctFarms || 0);
+      if (farms === 0) return 0;
+      const clamp01 = (x) => Math.min(1, Math.max(0, x));
+      const moderateAt = Math.max(1, s.moderateAt != null ? s.moderateAt : 3);
+      const severeAt = Math.max(moderateAt + 1, s.severeAt != null ? s.severeAt : 5);
+      if (s.severityTier === 'severe') return 0.8 + 0.2 * clamp01((farms - severeAt) / severeAt);
+      if (s.severityTier === 'moderate') return 0.5 + 0.28 * clamp01((farms - moderateAt) / (severeAt - moderateAt));
+      return Math.min(0.45, 0.12 + 0.33 * farms / moderateAt);
+    }
+    // Per barangay: the hottest matching disease ({ heat }), { collecting: true } when only collecting
+    // rows match, or nothing (no reports this week). Follows the disease pills.
+    let areaState = {};
+    function computeAreaState() {
+      areaState = {};
+      latestStats.forEach((s) => {
+        if (diseaseFilter && s.diseaseCode !== diseaseFilter) return;
+        const key = areaKey(s.barangay, s.municipality);
+        const h = heatOf(s);
+        const st = areaState[key] || (areaState[key] = { heat: null, collecting: false });
+        if (h === null) st.collecting = true;
+        else if (h > 0 && (st.heat === null || h > st.heat)) st.heat = h;
+      });
+    }
+    function stateOf(layer) {
+      const p = layer.feature.properties;
+      const st = areaState[areaKey(p.barangay, p.municipality)];
+      if (!st) return null;
+      if (st.heat !== null) return { heat: st.heat };
+      return st.collecting ? { collecting: true } : null;
+    }
+
+    // ---- View: heat (default) or dots; remembered on this phone ----
+    const VIEW_KEY = 'cg.mapView';
+    let currentView = 'heat';
+    try {
+      if (localStorage.getItem(VIEW_KEY) === 'dots') currentView = 'dots';
+    } catch (e) { /* storage unavailable: stay on Heat */ }
+
     // Level of each barangay + disease this week, from the stats rows.
     let tierByAreaDisease = {};
     function computeTiers() {
@@ -271,6 +371,7 @@
     const map = L.map('map', { zoomControl: false, preferCanvas: true, maxZoom: MAX_ZOOM, trackResize: false })
       .setView([8.15, 125.13], 9);
     window.addEventListener('resize', () => map.invalidateSize({ pan: false, debounceMoveend: true }));
+    map.createPane('heatPane').style.zIndex = 350; // under the polygons (overlayPane, 400)
     // Zoom bottom-left under the Map/Satellite toggle (added later, so Leaflet stacks it above);
     // the top-left corner is the location search's alone.
     L.control.zoom({ position: 'bottomleft' }).addTo(map);
@@ -320,6 +421,7 @@
       document.body.classList.toggle('dark', dark);
       restyleAll();
       renderReports();
+      heatLayer.redraw();
       renderFarms();
       buildLegend();
     };
@@ -434,7 +536,7 @@
     };
     basemapControl.addTo(map);
 
-    // ---- Barangay polygons: outline and selection only (no heat fill) ----
+    // ---- Barangay polygons: heat fill (heat view) or outline only (dots view), plus selection ----
     // Search highlight and tapped barangay: picked for the map underneath, not the theme (a muted
     // blue on the street tiles was hard to see). Strong blue on the map, bright yellow on satellite,
     // 2px. KEEP IN SYNC with admin-web/src/pages/MapPage.tsx highlightStyle.
@@ -444,9 +546,19 @@
       // fill stays on (transparent) so the whole barangay is tappable. Over street tiles the
       // outline needs more weight to stay readable.
       const onTiles = map.hasLayer(streetLayer);
-      let style = satellite
-        ? { fill: true, fillOpacity: 0, color: '#F6F3EA', opacity: 0.8, weight: 1.2 }
-        : { fill: true, fillOpacity: 0, color: onTiles ? '#5B5F52' : OUTLINE[theme()], opacity: onTiles ? 0.7 : 1, weight: onTiles ? 1.2 : 0.8 };
+      const st = currentView === 'heat' ? stateOf(layer) : null;
+      let style;
+      if (st && st.heat !== undefined) {
+        const fill = rampColor(st.heat);
+        style = { fill: true, fillColor: fill, fillOpacity: HEAT_FILL_OPACITY, color: strokeFor(fill), opacity: 1, weight: 1, dashArray: null };
+      } else if (st && st.collecting) {
+        // Hatching is drawn by the heat layer underneath; the polygon adds the dashed outline.
+        style = { fill: true, fillOpacity: 0, color: HATCH[theme()].line, opacity: 1, weight: 1, dashArray: '4 3' };
+      } else {
+        style = satellite
+          ? { fill: true, fillOpacity: 0, color: '#F6F3EA', opacity: 0.8, weight: 1.2, dashArray: null }
+          : { fill: true, fillOpacity: 0, color: onTiles ? '#5B5F52' : OUTLINE[theme()], opacity: onTiles ? 0.7 : 1, weight: onTiles ? 1.2 : 0.8, dashArray: null };
+      }
       if (highlightedLayers.includes(layer)) {
         style = Object.assign({}, style, { color: highlightColor(), weight: 2, opacity: 1, dashArray: null });
       }
@@ -494,6 +606,137 @@
     };
 
     // ---- Disease report markers ----
+    // ---- Heat layer: hatching for "collecting" barangays + centroid glow (custom canvas) ----
+    // KEEP IN SYNC with HeatLayer in admin-web/src/heatmap.ts.
+    // Glows are drawn opaque in ascending heat order on an offscreen canvas (so where they overlap
+    // the hotter one wins — a maximum, never a sum), then blurred onto the map in one pass.
+    // Radii from the design (px with the whole province ~600px wide, i.e. zoom 10); they grow
+    // half as fast as the map so the glow stays a hint around the barangay, not a new area.
+    const GLOW_RADIUS = { severe: 44, moderate: 34, mild: 24 };
+    const GLOW_REFERENCE_ZOOM = 10;
+    const GLOW_BLUR = 9;
+    const GLOW_ALPHA = 0.4;
+    function glowRadius(heat) {
+      const base = heat >= 0.8 ? GLOW_RADIUS.severe : heat >= 0.5 ? GLOW_RADIUS.moderate : GLOW_RADIUS.mild;
+      return base * Math.min(1.6, Math.pow(2, (map.getZoom() - GLOW_REFERENCE_ZOOM) / 2));
+    }
+    const HeatLayer = L.Layer.extend({
+      onAdd: function (m) {
+        this._canvas = L.DomUtil.create('canvas', 'cg-heat');
+        this._glow = document.createElement('canvas');
+        m.getPane('heatPane').appendChild(this._canvas);
+        m.on('moveend zoomend resize viewreset', this._reset, this);
+        m.on('zoomstart', this._hide, this);
+        this._reset();
+      },
+      onRemove: function (m) {
+        L.DomUtil.remove(this._canvas);
+        m.off('moveend zoomend resize viewreset', this._reset, this);
+        m.off('zoomstart', this._hide, this);
+      },
+      redraw: function () { if (this._map) this._reset(); },
+      _hide: function () { this._canvas.style.visibility = 'hidden'; },
+      _reset: function () {
+        const m = this._map;
+        const size = m.getSize();
+        const ratio = window.devicePixelRatio || 1;
+        const w = Math.round(size.x * ratio), h = Math.round(size.y * ratio);
+        if (this._canvas.width !== w || this._canvas.height !== h) {
+          [this._canvas, this._glow].forEach((c) => { c.width = w; c.height = h; });
+          this._canvas.style.width = size.x + 'px';
+          this._canvas.style.height = size.y + 'px';
+        }
+        L.DomUtil.setPosition(this._canvas, m.containerPointToLayerPoint([0, 0]));
+        this._draw(ratio);
+        this._canvas.style.visibility = 'visible';
+      },
+      _draw: function (ratio) {
+        const m = this._map;
+        const ctx = this._canvas.getContext('2d');
+        ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+        ctx.clearRect(0, 0, this._canvas.width, this._canvas.height);
+        if (!geoJsonLayer) return;
+        const viewBounds = m.getBounds().pad(0.2);
+        const hot = [];
+        const hatch = HATCH[theme()];
+        let pattern = null;
+        barangayLayers.forEach((layer) => {
+          const st = stateOf(layer);
+          if (!st || !viewBounds.intersects(layer.getBounds())) return;
+          if (st.heat !== undefined) { hot.push({ layer: layer, heat: st.heat }); return; }
+          // Collecting: diagonal hatch inside the polygon.
+          if (!pattern) pattern = ctx.createPattern(hatchTile(hatch, ratio), 'repeat');
+          ctx.save();
+          ctx.beginPath();
+          traceLayer(ctx, m, layer);
+          ctx.fillStyle = hatch.bg;
+          ctx.globalAlpha = 0.85;
+          ctx.fill('evenodd');
+          ctx.globalAlpha = 1;
+          ctx.setTransform(1, 0, 0, 1, 0, 0); // pattern in device pixels
+          ctx.fillStyle = pattern;
+          ctx.fill('evenodd');
+          ctx.restore();
+        });
+        if (hot.length === 0) return;
+        hot.sort((a, b) => a.heat - b.heat);
+        const g = this._glow.getContext('2d');
+        g.setTransform(ratio, 0, 0, ratio, 0, 0);
+        g.clearRect(0, 0, this._glow.width, this._glow.height);
+        hot.forEach((h) => {
+          const c = m.latLngToContainerPoint(centroidOf(h.layer));
+          g.beginPath();
+          g.arc(c.x, c.y, glowRadius(h.heat), 0, Math.PI * 2);
+          g.fillStyle = rampColor(h.heat);
+          g.fill();
+        });
+        ctx.save();
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.globalAlpha = GLOW_ALPHA;
+        ctx.filter = 'blur(' + Math.round(GLOW_BLUR * ratio) + 'px)';
+        ctx.drawImage(this._glow, 0, 0);
+        ctx.restore();
+      }
+    });
+    function hatchTile(hatch, ratio) {
+      const s = Math.round(8 * ratio);
+      const c = document.createElement('canvas');
+      c.width = c.height = s;
+      const x = c.getContext('2d');
+      x.strokeStyle = hatch.line;
+      x.lineWidth = Math.max(1, ratio);
+      x.beginPath();
+      x.moveTo(0, s); x.lineTo(s, 0);
+      x.moveTo(-s / 2, s / 2); x.lineTo(s / 2, -s / 2);
+      x.moveTo(s / 2, s * 1.5); x.lineTo(s * 1.5, s / 2);
+      x.stroke();
+      return c;
+    }
+    // Rings of a Polygon / MultiPolygon layer, in container pixels.
+    function traceLayer(ctx, m, layer) {
+      const rings = [];
+      const collect = (latlngs) => {
+        if (latlngs.length && latlngs[0] instanceof L.LatLng) rings.push(latlngs);
+        else latlngs.forEach(collect);
+      };
+      collect(layer.getLatLngs());
+      rings.forEach((ring) => {
+        ring.forEach((ll, i) => {
+          const p = m.latLngToContainerPoint(ll);
+          if (i === 0) ctx.moveTo(p.x, p.y); else ctx.lineTo(p.x, p.y);
+        });
+        ctx.closePath();
+      });
+    }
+    function centroidOf(layer) {
+      if (!layer._cgCenter) {
+        try { layer._cgCenter = layer.getCenter(); } catch (e) { layer._cgCenter = layer.getBounds().getCenter(); }
+      }
+      return layer._cgCenter;
+    }
+    const heatLayer = new HeatLayer();
+    if (currentView === 'heat') heatLayer.addTo(map);
+
     function reportPopupHtml(r, sev) {
       const d = DISEASE[r.diseaseCode] || UNKNOWN_DISEASE;
       const days = Math.max(0, Math.round((Date.now() - r.capturedAt) / DAY_MS));
@@ -514,6 +757,8 @@
     }
     function renderReports() {
       if (reportLayer) map.removeLayer(reportLayer);
+      reportLayer = null;
+      if (currentView !== 'dots') return;
       reportLayer = L.layerGroup();
       const shown = latestReports.filter((r) => r.latitude != null && r.longitude != null &&
         (!diseaseFilter || r.diseaseCode === diseaseFilter));
@@ -570,6 +815,26 @@
       if (!legendDiv) return;
       const dot = (sev) => markerSvg({ shape: 'circle', letter: '' }, fillOf(sev)[0], 16, '#ffffff');
       const shape = (code) => markerSvg(DISEASE[code], '#696A5B', 16, '#ffffff');
+      const farmRow = `<div class="legend-row"><span class="swatch" style="border-radius:0">${farmSvg(14)}</span>Your farm (only you see it)</div>`;
+      if (currentView === 'heat') {
+        const stops = RAMP[theme()].map(([t, c]) => `${c} ${t * 100}%`).join(', ');
+        const hatch = HATCH[theme()];
+        legendDiv.innerHTML = `
+        <h4 class="legend-toggle">Legend &#9656;</h4>
+        <div class="legend-body">
+          <h4>Outbreak level · last 7 days</h4>
+          <div class="legend-ramp" style="background: linear-gradient(90deg, ${stops})"></div>
+          <div class="legend-ticks">
+            <span class="edge-left" style="left:0">Mild</span>
+            <span style="left:50%">Moderate<br>2×</span>
+            <span style="left:80%">Severe<br>3×</span>
+          </div>
+          <div class="legend-row"><span class="swatch swatch-hatch" style="border:1px dashed ${hatch.line};background:repeating-linear-gradient(135deg, ${hatch.line} 0 1px, ${hatch.bg} 1px 5px)"></span>Not enough data yet</div>
+          ${farmRow}
+          <div class="legend-note">Colour = the whole barangay compared with its usual level. Tap Dots to see each report.</div>
+        </div>`;
+        return;
+      }
       legendDiv.innerHTML = `
         <h4 class="legend-toggle">Legend &#9656;</h4>
         <div class="legend-body">
@@ -582,7 +847,7 @@
           <div class="legend-row"><span class="swatch">${shape('northern_leaf_blight')}</span>Northern Leaf Blight</div>
           <div class="legend-row"><span class="swatch">${shape('common_rust')}</span>Common Rust</div>
           <div class="legend-row"><span class="swatch">${shape('gray_leaf_spot')}</span>Gray Leaf Spot</div>
-          <div class="legend-row"><span class="swatch" style="border-radius:0">${farmSvg(14)}</span>Your farm (only you see it)</div>
+          ${farmRow}
           <div class="legend-note">Other farmers' reports are shown at their barangay's centre, never at their farm.</div>
         </div>`;
     }
@@ -835,11 +1100,43 @@
     };
     searchControl.addTo(map);
 
+    // Heat | Dots chip, right of the search button (both in the top-left corner).
+    let viewChip = null;
+    function updateViewChip() {
+      if (!viewChip) return;
+      viewChip.querySelectorAll('button').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.view === currentView)));
+    }
+    function setView(view) {
+      if (view === currentView) return;
+      currentView = view;
+      try { localStorage.setItem(VIEW_KEY, view); } catch (e) { /* not remembered; fine */ }
+      if (view === 'heat') heatLayer.addTo(map); else map.removeLayer(heatLayer);
+      updateViewChip();
+      render();
+      buildLegend();
+    }
+    const viewControl = L.control({ position: 'topleft' });
+    viewControl.onAdd = function () {
+      viewChip = L.DomUtil.create('div', 'view-chip');
+      viewChip.setAttribute('role', 'radiogroup');
+      viewChip.setAttribute('aria-label', 'Map view');
+      viewChip.innerHTML =
+        '<button type="button" role="radio" data-view="heat">Heat</button>' +
+        '<button type="button" role="radio" data-view="dots">Dots</button>';
+      L.DomEvent.disableClickPropagation(viewChip);
+      viewChip.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => setView(b.dataset.view)));
+      updateViewChip();
+      return viewChip;
+    };
+    viewControl.addTo(map);
+
     function render() {
       if (!ensurePolygons()) return;
       computeTiers();
+      computeAreaState();
       restyleAll();
       renderReports();
+      heatLayer.redraw();
       fitToLayer();
     }
 
