@@ -80,8 +80,8 @@
     <!-- My Farms on the result sheet: which farm a shared scan is filed at. -->
     <string name="result_farm_label">Which farm is this from?</string>
     <string name="result_farm_option">%1$s · %2$s</string>
-    <string name="result_farm_none">Not from a saved farm (use my Settings barangay)</string>
-    <string name="result_farm_hint">Add your farms in Settings to file scans by farm.</string>
+    <string name="result_farm_hint">Add your farm to share this report. Scanning and History work without one.</string>
+    <string name="result_share_add_farm">Add a farm to share</string>
     <!-- Shown before sharing: what sharing reveals on the Outbreak Map. -->
     <string name="result_share_location_farm">Sharing puts this report on the Outbreak Map at %1$s\'s exact location, with your name, so nearby farmers can see who reported it and how close it is.</string>
     <string name="result_share_location_phone">Sharing puts this report on the Outbreak Map at the exact spot where you scanned it, with your name, so nearby farmers can see who reported it and how close it is.</string>
@@ -310,6 +310,7 @@
     <string name="profile_farms_title">My Farms</string>
     <string name="profile_farm_name_hint">Farm name, e.g. North field</string>
     <string name="profile_add_farm_action">Add farm</string>
+    <string name="profile_farms_limit">Up to 5 farms: remove one to add another</string>
     <string name="profile_farms_empty">No farms added yet.</string>
     <string name="farm_privacy_note">Only you can see your farms. A farm\'s location is shared only with a scan you share from it.</string>
     <string name="farm_remove_action">Remove</string>

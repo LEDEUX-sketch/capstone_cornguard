@@ -265,3 +265,75 @@ export const seedAreaHistory = internalMutation({
     return `${barangay}, ${municipality}: removed ${removed}, added ${added} verified scans over ${weeks} week(s)`;
   },
 });
+
+/** Seed farmer accounts for one barangay: seed-<barangay slug>-<n>@seed.cornguard.dev. */
+const seedEmail = (barangay: string, n: number) =>
+  `seed-${barangay.normalize("NFD").replace(/[^\x00-\x7f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${n}@seed.cornguard.dev`;
+const SEED_EMAIL_DOMAIN = "@seed.cornguard.dev";
+
+/**
+ * Gives a barangay a farm-based baseline for one disease on a DEV deployment: seed farmer accounts
+ * (named "Farmer n · <barangay>", no sign-in), their My Farms farms at the given pins, and one
+ * verified scan per farm at the given age. Replaces that barangay's earlier seed accounts. With
+ * `clear: true` it only removes them. Points and ages come from scripts/seed-farm-baselines.mjs,
+ * which checks every pin against the boundary file. CLI only.
+ */
+export const seedFarmBaseline = internalMutation({
+  args: {
+    barangay: v.string(),
+    municipality: v.string(),
+    diseaseCode: v.string(),
+    clear: v.optional(v.boolean()),
+    farms: v.optional(v.array(v.object({
+      farmer: v.number(), // 1-based
+      name: v.string(),
+      latitude: v.number(),
+      longitude: v.number(),
+      daysAgo: v.number(),
+    }))),
+  },
+  handler: async (ctx, { barangay, municipality, diseaseCode, clear, farms = [] }) => {
+    if (!isKnownBarangay(barangay, municipality)) throw new ConvexError("Unknown barangay / municipality.");
+    if (!(diseaseCode in DISEASE_LABEL)) throw new ConvexError("Unknown disease code.");
+
+    // Earlier seed accounts of this barangay go first (with their farms and scans).
+    let removed = 0;
+    for (let n = 1; n <= 20; n++) {
+      const u = await ctx.db.query("users").withIndex("email", (q) => q.eq("email", seedEmail(barangay, n))).unique();
+      if (u && u.email?.endsWith(SEED_EMAIL_DOMAIN)) { await deleteUser(ctx, u._id); removed++; }
+    }
+    let added = 0;
+    if (!clear) {
+      const farmers = new Map<number, Id<"users">>();
+      const DAY = 24 * 60 * 60 * 1000;
+      const now = Date.now();
+      for (const f of farms) {
+        let userId = farmers.get(f.farmer);
+        if (!userId) {
+          userId = await ctx.db.insert("users", {
+            name: `Farmer ${f.farmer} · ${barangay}`,
+            email: seedEmail(barangay, f.farmer),
+            role: "farmer",
+            accountStatus: "active",
+            barangay, municipality, province: "Bukidnon",
+            onboardingStatus: "done",
+          });
+          farmers.set(f.farmer, userId);
+        }
+        const farmId = await ctx.db.insert("farms", {
+          ownerId: userId, name: f.name, barangay, municipality, province: "Bukidnon",
+          latitude: f.latitude, longitude: f.longitude,
+        });
+        const capturedAt = now - f.daysAgo * DAY + added * 60_000;
+        await ctx.db.insert("diagnosisRecords", {
+          userId, localId: `seedbase-${capturedAt}-${added}`, farmId, diseaseCode, confidence: 0.92, capturedAt,
+          barangay, municipality, province: "Bukidnon", latitude: f.latitude, longitude: f.longitude,
+          modelVersion: "cornguard_mobilenetv2_v5", verificationStatus: "verified", source: "dev_seed",
+        });
+        added++;
+      }
+    }
+    for (const code of Object.keys(DISEASE_LABEL)) await scheduleRecompute(ctx, { barangay, municipality, diseaseCode: code });
+    return `${barangay}, ${municipality}: removed ${removed} seed farmer(s), added ${added} verified ${DISEASE_LABEL[diseaseCode]} scans`;
+  },
+});

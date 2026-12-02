@@ -56,7 +56,10 @@ class ResultBottomSheet : CornGuardBottomSheet() {
     private var shareLastError: String? = null
     private var online = true
     private var sharing = false
-    /** The farmer's saved farms, and the one this scan will be filed at (null = Settings barangay). */
+    /**
+     * The farmer's saved farms, and the one this scan will be filed at. Sharing needs a farm: a
+     * farmer without one is sent to add it first (scanning and History work without one).
+     */
     private var farms: List<Farm> = emptyList()
     private var selectedFarm: Farm? = null
 
@@ -69,7 +72,7 @@ class ResultBottomSheet : CornGuardBottomSheet() {
         super.onViewCreated(view, savedInstanceState)
         binding.resultThumbnail.clipToOutline = true
         binding.resultCloseButton.setOnClickListener { dismiss() }
-        binding.shareToCommunityButton.setOnClickListener { shareToCommunity() }
+        binding.shareToCommunityButton.setOnClickListener { if (needsFarm()) addFarmFirst() else shareToCommunity() }
         binding.resultFarmChooser.setOnClickListener { chooseFarm() }
         binding.shareCancelButton.setOnClickListener { cancelQueuedShare() }
         binding.resultRetakeButton.setOnClickListener { retake() }
@@ -92,7 +95,7 @@ class ResultBottomSheet : CornGuardBottomSheet() {
             val last = lastFarmId(user.uid)
             selectedFarm = farms.firstOrNull { it.farmId == last } ?: farms.firstOrNull()
             if (_binding == null) return@launch
-            renderFarmChoice()
+            renderShareState() // also redraws the farm choice; the button reads "Add a farm to share" without one
             renderLocation(record)
         }
     }
@@ -106,24 +109,29 @@ class ResultBottomSheet : CornGuardBottomSheet() {
         b.resultFarmLabel.visibility = if (choosing) View.VISIBLE else View.GONE
         b.resultFarmChooser.visibility = if (choosing) View.VISIBLE else View.GONE
         b.resultFarmHint.visibility = if (open && signedIn && farms.isEmpty()) View.VISIBLE else View.GONE
-        val label = selectedFarm?.let { farmLabel(it) } ?: getString(R.string.result_farm_none)
-        b.resultFarmChooser.text = "$label  \u25BE"
-        // Shared reports show on everyone's map at their exact location: say so before sharing.
-        b.shareLocationNote.visibility = if (open && signedIn) View.VISIBLE else View.GONE
-        b.shareLocationNote.text = selectedFarm
-            ?.let { getString(R.string.result_share_location_farm, it.farmNameOrLabel) }
-            ?: getString(R.string.result_share_location_phone)
+        selectedFarm?.let { b.resultFarmChooser.text = "${farmLabel(it)}  \u25BE" }
+        // Shared reports show on everyone's map at their farm's location: say so before sharing.
+        val farm = selectedFarm
+        b.shareLocationNote.visibility = if (open && signedIn && farm != null) View.VISIBLE else View.GONE
+        if (farm != null) b.shareLocationNote.text = getString(R.string.result_share_location_farm, farm.farmNameOrLabel)
     }
+
+    /** Signed in, not shared yet, and no farm to file it at: the share button adds a farm instead. */
+    private fun needsFarm(): Boolean =
+        ServiceLocator.authRepository.getCurrentUser() != null && !sharedToCloud && !shareQueued && selectedFarm == null
+
+    /** Opens the farm pin picker (My Farms). The scan waits in History; share it from there afterwards. */
+    private fun addFarmFirst() = navigateTo(R.id.farmPickerFragment)
 
     private fun farmLabel(farm: Farm) = getString(R.string.result_farm_option, farm.farmNameOrLabel, farm.barangay)
 
     private fun chooseFarm() {
-        val labels = farms.map { farmLabel(it) } + getString(R.string.result_farm_none)
-        val checked = selectedFarm?.let { farms.indexOf(it) } ?: farms.size
+        val labels = farms.map { farmLabel(it) }
+        val checked = selectedFarm?.let { farms.indexOf(it) } ?: 0
         MaterialAlertDialogBuilder(requireContext())
             .setTitle(R.string.result_farm_label)
             .setSingleChoiceItems(labels.toTypedArray(), checked) { dialog, which ->
-                selectedFarm = farms.getOrNull(which)
+                selectedFarm = farms.getOrNull(which) ?: selectedFarm
                 dialog.dismiss()
                 renderFarmChoice()
                 viewLifecycleOwner.lifecycleScope.launch {
@@ -282,6 +290,7 @@ class ResultBottomSheet : CornGuardBottomSheet() {
             when {
                 sharedToCloud -> R.string.result_shared_action_done
                 shareQueued -> R.string.result_share_queued
+                needsFarm() -> R.string.result_share_add_farm
                 !online -> R.string.result_share_when_online
                 else -> R.string.result_share_action
             }
@@ -322,23 +331,15 @@ class ResultBottomSheet : CornGuardBottomSheet() {
                 return@launch
             }
             val resolver = ServiceLocator.barangayResolver
-            // File the scan at the chosen farm (My Farms). Without one, use the account's current
-            // Settings area, read fresh from the profile (sharing is online anyway).
+            // Reports are shared from a registered farm only (My Farms): a checked location, and one
+            // farm = one outbreak unit. The scan is filed at that farm's barangay.
             val farm = selectedFarm
-            val barangay = if (farm != null) {
-                resolver.find(farm.barangay, farm.municipality)
-            } else if (!sendNow) {
-                // Offline: the last-known Settings area cached on this phone.
-                ServiceLocator.profileAreaStore.get(user.uid)?.let { resolver.find(it.barangay, it.municipality) }
-            } else {
-                val profile = runCatchingCancellable { ServiceLocator.userFarmRepository.getUserProfile(user.uid) }
-                if (profile.isFailure) {
-                    setSharing(false)
-                    showShareError(R.string.result_share_failed)
-                    return@launch
-                }
-                profile.getOrNull()?.let { resolver.find(it.barangay, it.municipality) }
+            if (farm == null) {
+                setSharing(false)
+                addFarmFirst()
+                return@launch
             }
+            val barangay = resolver.find(farm.barangay, farm.municipality)
             if (barangay == null) {
                 setSharing(false)
                 renderLocation(record)

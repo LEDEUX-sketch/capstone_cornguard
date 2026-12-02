@@ -7,6 +7,10 @@
  * local week the Municipal Agriculture Office reports in.
  */
 
+// The outbreak engine's farm: the scan's farm, else its account. KEEP IN SYNC with
+// outbreakRules.farmUnit (not imported: this file is unit-tested directly by Node).
+const farmUnit = (r: { farmId?: string | null; userId: string }) => (r.farmId ? `farm:${r.farmId}` : `user:${r.userId}`);
+
 const DAY_MS = 24 * 60 * 60 * 1000;
 export const WEEK_MS = 7 * DAY_MS;
 const PHT_OFFSET_MS = 8 * 60 * 60 * 1000;
@@ -31,6 +35,8 @@ export function weekStarts(endAt: number, weeks: number): number[] {
 
 export type WeeklyInput = {
   userId: string;
+  /** The My Farms farm the scan was shared from, if any (see outbreakRules.farmUnit). */
+  farmId?: string | null;
   diseaseCode: string;
   barangay: string;
   municipality: string;
@@ -44,7 +50,7 @@ export type WeeklyRow = {
   diseaseCode: string;
   /** Verified scans that week. */
   scans: number;
-  /** Distinct farmers reporting it that week (the outbreak engine's "farms": one per account). */
+  /** Distinct farms reporting it that week (the outbreak engine's "farms": the scan's farm, else its account). */
   farms: number;
 };
 
@@ -70,7 +76,7 @@ export function aggregateWeekly(records: WeeklyInput[], starts: number[]): Weekl
       groups.set(key, g);
     }
     g.row.scans += 1;
-    g.users.add(r.userId);
+    g.users.add(farmUnit(r));
   }
   return [...groups.values()]
     .map(({ row, users }) => ({ ...row, farms: users.size }))

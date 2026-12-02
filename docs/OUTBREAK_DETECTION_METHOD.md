@@ -21,7 +21,8 @@ So CornGuard compares each barangay with **its own normal level**, and it does n
 For one barangay and one disease:
 
 1. **What counts.** Only **verified** scans count: confident scans with a photo (auto-verified) or scans an admin verified. Scans from suspended accounts never count. A scan counts in the barangay of the **farm it was shared from** (My Farms), or else in the farmer's Settings barangay.
-   - **Farms:** the number of different farmers (accounts) that reported the disease. One person's repeat scans count once.
+   - **Farms:** the number of different **farms** that reported the disease. A scan shared from a My Farms farm counts as that farm; a scan without a farm counts as the farmer's account. A farmer with three farms in different places counts three times; repeat scans from one farm count once (since 2026-12-02; before that each account counted once).
+   - **Farmers:** the number of different farmers (accounts) behind those farms. Moderate needs at least **2** and Severe at least **3**, so one farmer can never raise a level alone, however many farms they have. The app shares a scan only from one of the farmer's registered farms (My Farms, at most 5 per account); a share without a farm (older app versions) counts as the farmer's account.
    - **Score:** each scan adds a weight from the model's confidence: 80%+ = 1.0, 60–79% = 0.6, below 60% = 0.3.
 2. **Collecting data (warm-up).** Detection starts only when the barangay has **both**:
    - at least **4 weeks** since its first verified scan, and
@@ -39,8 +40,8 @@ For one barangay and one disease:
 
 | Level | Rule | Notification (automatic) |
 |---|---|---|
-| **Severe** | farms ≥ **3 × baseline** and ≥ **5 farms**, score ≥ 4 | Potential-outbreak warning |
-| **Moderate** | farms ≥ **2 × baseline** and ≥ **3 farms**, score ≥ 2 | Awareness notice |
+| **Severe** | farms ≥ **3 × baseline** and ≥ **5 farms** from ≥ **3 farmers**, score ≥ 4 | Potential-outbreak warning |
+| **Moderate** | farms ≥ **2 × baseline** and ≥ **3 farms** from ≥ **2 farmers**, score ≥ 2 | Awareness notice |
 | **Mild** | verified reports below those levels | none |
 | **Undetermined** | still collecting data | none |
 
@@ -69,6 +70,8 @@ Alerts go to farmers in the barangay and the barangays bordering it. They are se
 | **Data-poor cluster flag** for admins | **Added** | Where nothing is known about what is normal, an automatic warning would have no basis (the launch-wave problem), but a cluster as large as Severe's minimum shouldn't go unnoticed either. A person reviews it. |
 | **Outbreak weeks left out** of the baseline | **Added** | The normal level is estimated from non-epidemic weeks only (Serfling 1963), and past outbreaks are kept from inflating the expected level (Farrington et al. 1996; Noufaily et al. 2013 show that outbreaks left in the baseline reduce the detection of later ones). CornGuard uses the simplest form: leave out weeks that were at least Moderate, in one pass. Without this the baseline "creeps" up after every outbreak. |
 | **2× / 3× the baseline** | **Revised** from a Poisson test | Simple to explain and audit: "reports at least twice / three times the usual weekly level". Development values (D-07). |
+| **Farm as the counting unit** (a scan's My Farms farm, else its account) | **Revised** from one per account (2026-12-02) | Plant-health surveillance surveys a place of production or production site (IPPC ISPM 5 glossary, "survey"; ISPM 10, pest-free place of production / production site as separate units), and plant-disease prevalence is the share of affected plots or fields (Nutter et al. glossary). WOAH's "epidemiological unit" is a group with the same chance of exposure, typically a herd or flock, not its owner. A farmer's farms in different places are exposed separately, so each is its own unit. |
+| **Minimum different farmers** 2 / 3 | **Added** (2026-12-02) | Farms are counted per farm, so a level also needs independent reporters: one person's reports are not independent evidence (Brown et al. 2020 on validating citizen reports). Moderate needs 2 farmers, Severe 3. |
 | **Minimum farms** 3 / 5 | Kept (raised) | Several **independent** reporters are needed, so one farmer can't raise an alert, and a tiny or zero baseline can't make 1–2 reports look like a 200% increase. Standard implementations also use a minimum-count guard (R `surveillance`, `algo.farrington`). |
 | **Confidence weights** 1.0 / 0.6 / 0.3 and **score** ≥ 2 / ≥ 4 | Kept | They measure the **strength of evidence**, like the *confirmed / probable / suspected* case classification used in disease surveillance. Calibrated to the model's confidence range (its top score is near 92.5%). Development values (D-07). |
 | **Admin approval** before farmers are alerted | **Revised** to automatic alerts | On the instructor's advice, alerts go out automatically when a level goes up (Moderate = awareness notice, Severe = potential-outbreak warning), with fixed message templates and a 14-day no-repeat rule. Confirmation comes at the evidence stage instead: only verified reports count. An admin can still mark an alert a false alarm and reject the scans behind it. |
@@ -76,6 +79,8 @@ Alerts go to farmers in the barangay and the barangays bordering it. They are se
 | The name "severity" | **Revised** wording | The level describes the **outbreak in the area**, not how badly a leaf is affected. The labels stay Mild / Moderate / Severe; the map heading reads "Outbreak level". |
 
 ## 4. Limitations
+
+- **Several accounts per person.** One farmer can no longer raise a level with several farms (the farmer minimums), but one person with several accounts still could. Only verified scans count, and admins can reject scans and suspend accounts; the Baselines panel shows "Reporting farmers" next to "Farms covered".
 
 1. **No outbreak alerts in the first weeks.** Every barangay starts in "collecting data", so for about the first 4 weeks after launch (and after a new barangay's first scan) no alerts are sent there, even if there is a real spike.
 2. **App growth can look like disease growth.** As more farmers install the app, more reports come in. The minimum farm counts limit this; comparing the *share* of scans that show a disease would remove it, and is a possible improvement.
@@ -98,3 +103,6 @@ Alerts go to farmers in the barangay and the barangays bordering it. They are se
 8. **Serfling, R. E. (1963).** Methods for current statistical analysis of excess pneumonia-influenza deaths. *Public Health Reports*, 78(6), 494–506. The expected (normal) level is estimated from non-epidemic periods only. Still the basis of CDC's pneumonia-and-influenza epidemic threshold. *Check page numbers against the original.*
 9. **Noufaily, A., Enki, D. G., Farrington, P., Garthwaite, P., Andrews, N., & Charlett, A. (2013).** An improved algorithm for outbreak detection in multiple surveillance systems. *Statistics in Medicine*, 32(7), 1206–1222. https://doi.org/10.1002/sim.5595. Past outbreaks in the baseline reduce the ability to detect later ones; they should be down-weighted. *Check against the original.*
 10. **Unkel, S., Farrington, C. P., Garthwaite, P. H., Robertson, C., & Andrews, N. (2012).** Statistical methods for the prospective detection of infectious disease outbreaks: a review. *Journal of the Royal Statistical Society, Series A*, 175(1), 49–82. https://doi.org/10.1111/j.1467-985X.2011.00714.x. Review of current outbreak-detection methods. *Check against the original.*
+11. **IPPC / FAO.** ISPM 5, *Glossary of phytosanitary terms* ("survey (of pests)": presence or absence of pests in an area, place of production or production site), and ISPM 10, *Requirements for the establishment of pest free places of production and pest free production sites* (a production site as a separate unit). https://assets.ippc.int/static/media/files/publication/en/2025/10/ISPM5_ExplanatoryDocument_AnnotatedGlossary_2025Version.pdf. *Check the current wording before quoting.*
+12. **Nutter, F. W., et al.** Glossary of plant-disease assessment terms: incidence = proportion of diseased units; prevalence = proportion of diseased plots or fields in a defined area. *Find and check the exact reference (title, year, journal) before citing.*
+13. **World Organisation for Animal Health (WOAH).** *Terrestrial Animal Health Code*, Glossary, "epidemiological unit": a group of animals with a defined epidemiological relationship and approximately the same likelihood of exposure to a pathogen (usually a herd or flock). https://www.woah.org/fileadmin/Home/eng/Health_standards/tahc/current/glossaire.pdf. *Check the current edition's wording.*

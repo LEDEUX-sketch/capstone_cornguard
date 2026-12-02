@@ -5,7 +5,8 @@ import { currentUserId, requireActiveUser, requireUser } from "./lib/access";
 import { isKnownBarangay } from "./outbreakAlerts";
 
 /** Most farms one farmer can save (My Farms). */
-const MAX_FARMS = 20;
+// Per account. Farms are outbreak units (lib/outbreakRules.farmUnit), so keep it to a realistic number.
+const MAX_FARMS = 5;
 
 /** Shape returned to the app for `AuthUser` / `UserProfile`. */
 async function toProfile(ctx: QueryCtx, user: Doc<"users">) {

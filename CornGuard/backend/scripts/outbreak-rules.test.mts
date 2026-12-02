@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  OUTBREAK_RULES, WEEK_MS, classifyOutbreak, farmsNeeded, heatIntensity, isDataPoorCluster, monitoringStatus, neighbourhoodWeeks,
+  OUTBREAK_RULES, WEEK_MS, classifyOutbreak, farmUnit, farmsNeeded, heatIntensity, isDataPoorCluster, monitoringStatus, neighbourhoodWeeks,
   weeklyBaseline, weightOf,
 } from "../convex/lib/outbreakRules.ts";
 
@@ -135,4 +135,38 @@ test("map heat: fixed scale, bands match the alert levels", () => {
   assert.ok(heat("severe", 7)! > heat("severe", 6)!);
   // Missing thresholds (rows from before baselines) fall back to the minimum farm counts.
   assert.equal(heatIntensity({ tier: "moderate", status: "provisional", farms: 3, moderateAt: null, severeAt: null }), 0.5);
+});
+
+test("farmUnit: the scan's farm, else its account", () => {
+  assert.equal(farmUnit({ userId: "u1", farmId: "f1" }), "farm:f1");
+  assert.equal(farmUnit({ userId: "u1", farmId: null }), "user:u1");
+  assert.equal(farmUnit({ userId: "u1" }), "user:u1");
+  // One farmer with three farms = three units; the same farm twice = one.
+  const units = new Set([
+    { userId: "u1", farmId: "a" }, { userId: "u1", farmId: "b" }, { userId: "u1", farmId: "c" }, { userId: "u1", farmId: "a" },
+  ].map(farmUnit));
+  assert.equal(units.size, 3);
+});
+
+test("baseline example: 10 farms over 4 weeks (3, 3, 2, 2) = 2.5 a week; Moderate 5, Severe 8", () => {
+  const b = weeklyBaseline([3, 3, 2, 2].map((farms) => ({ hasData: true, farms })));
+  assert.equal(b.baseline, 2.5);
+  assert.equal(b.excludedWeeks, 0);
+  assert.equal(farmsNeeded(b.baseline, OUTBREAK_RULES.moderateRatio, OUTBREAK_RULES.minModerateFarms), 5);
+  assert.equal(farmsNeeded(b.baseline, OUTBREAK_RULES.severeRatio, OUTBREAK_RULES.minSevereFarms), 8);
+});
+
+test("farmers: one farmer can't raise a level, however many farms", () => {
+  const level = (farms: number, farmers: number) =>
+    classifyOutbreak({ farms, farmers, score: farms, baseline: 2.5, status: "provisional" }).tier;
+  assert.equal(level(10, 1), "mild"); // one farmer, 10 farms
+  assert.equal(level(5, 2), "moderate"); // 2 farmers, 5 farms: Moderate (5) but not Severe (needs 3 farmers)
+  assert.equal(level(8, 2), "moderate");
+  assert.equal(level(8, 3), "severe");
+  assert.equal(level(4, 4), "mild"); // enough farmers, too few farms (Moderate at 5)
+});
+
+test("data-poor cluster needs 3 different farmers", () => {
+  assert.equal(isDataPoorCluster({ farms: 6, farmers: 2, score: 6, status: "collecting" }), false);
+  assert.equal(isDataPoorCluster({ farms: 6, farmers: 3, score: 6, status: "collecting" }), true);
 });

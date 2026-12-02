@@ -4,8 +4,8 @@ import { MutationCtx, internalMutation, query } from "./_generated/server";
 import { Doc, Id } from "./_generated/dataModel";
 import { currentUserId } from "./lib/access";
 import {
-  BaselineSource, OUTBREAK_RULES, WEEK_MS, classifyOutbreak, heatIntensity, monitoringStatus, neighbourhoodWeeks, weeklyBaseline,
-  weightOf,
+  BaselineSource, OUTBREAK_RULES, WEEK_MS, classifyOutbreak, farmUnit, heatIntensity, monitoringStatus, neighbourhoodWeeks,
+  weeklyBaseline, weightOf,
 } from "./lib/outbreakRules";
 import { BARANGAY_NEIGHBORS } from "./barangayNeighbors";
 import { DISEASE_LABEL, autoAlert } from "./outbreakAlerts";
@@ -66,12 +66,22 @@ async function areaHistory(
 
   // This disease: the current 7 days, and distinct farms in each baseline week.
   const inWindow: Doc<"diagnosisRecords">[] = [];
-  const weekFarms = Array.from({ length: weeks + 1 }, () => new Set<Id<"users">>());
+  // Farms (lib/outbreakRules.farmUnit: the scan's farm, else its account) per week.
+  const weekFarms = Array.from({ length: weeks + 1 }, () => new Set<string>());
+  // The disease's own scans in the baseline weeks, and who and which farms they came from.
+  let baselineScans = 0;
+  const baselineFarmers = new Set<Id<"users">>();
+  const baselineFarmUnits = new Set<string>();
   for (const r of await verifiedFor(diseaseCode)) {
     if (await isSuspended(r.userId)) continue;
     const w = weekOf(r.capturedAt);
     if (w === 0) inWindow.push(r);
-    if (w <= weeks) weekFarms[w].add(r.userId);
+    if (w <= weeks) weekFarms[w].add(farmUnit(r));
+    if (w >= 1 && w <= weeks) {
+      baselineScans++;
+      baselineFarmers.add(r.userId);
+      baselineFarmUnits.add(farmUnit(r));
+    }
   }
   // Scanning activity of any kind (healthy included): which baseline weeks have data at all, how
   // many scans there were, and when the barangay first shared a verified scan.
@@ -95,6 +105,9 @@ async function areaHistory(
     historyScans: weekScans.slice(1).reduce((a, b) => a + b, 0),
     firstScanAt,
     lastWeekFarms: weekFarms[1].size,
+    baselineScans,
+    baselineFarmers: baselineFarmers.size,
+    baselineFarmsCovered: baselineFarmUnits.size,
   };
 }
 
@@ -150,9 +163,12 @@ export const recompute = internalMutation({
     }
 
     const weightedScore = inWindow.reduce((sum, r) => sum + weightOf(r.confidence), 0);
-    const distinctFarms = new Set(inWindow.map((r) => r.userId)).size;
+    const distinctFarms = new Set(inWindow.map(farmUnit)).size;
+    // Different farmers (accounts) behind those farms: one farmer alone can't raise a level.
+    const distinctFarmers = new Set(inWindow.map((r) => r.userId)).size;
     const { tier: severityTier, moderateAt, severeAt } = classifyOutbreak({
       farms: distinctFarms,
+      farmers: distinctFarmers,
       score: weightedScore,
       baseline: baselineFarms,
       status,
@@ -174,6 +190,7 @@ export const recompute = internalMutation({
       windowEnd: now,
       weightedScore,
       distinctFarms,
+      distinctFarmers,
       rawReportCount: inWindow.length,
       usualFarms: undefined,
       monitoringStatus: status,
@@ -182,6 +199,10 @@ export const recompute = internalMutation({
       baselineSource,
       neighbourAreas,
       lastWeekFarms: own.lastWeekFarms,
+      // The barangay's own baseline data for this disease (admin Baselines panel).
+      baselineScans: own.baselineScans,
+      baselineFarmers: own.baselineFarmers,
+      baselineFarmsCovered: own.baselineFarmsCovered,
       dataWeeks,
       historyScans,
       monitoringSince: firstScanAt ?? undefined,
@@ -275,6 +296,13 @@ export const getAllStats = query({
           severeAt: r.severeAt ?? null,
         }),
         lastUpdated: r.lastUpdated,
+        // Admin only (the app's response keeps its shape): what the baseline was built from.
+        ...(includeBaselines === true ? {
+          baselineScans: r.baselineScans ?? null,
+          baselineFarmers: r.baselineFarmers ?? null,
+          baselineFarmsCovered: r.baselineFarmsCovered ?? null,
+          distinctFarmers: r.distinctFarmers ?? null,
+        } : {}),
       }));
   },
 });

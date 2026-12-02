@@ -204,10 +204,13 @@ const OUTLINE_ON_TILES = '#5b5f52';
  * bright lime on satellite, the theme green on the plain boundaries. Green stays distinct from the
  * blue/yellow search highlight and the heat ramp.
  */
+// "Baseline set" outline: purple, a colour the street map (green parks, blue water, orange roads),
+// the heat ramp (green/yellow-brown/red) and the search highlight (blue/yellow) don't use; bright
+// cyan on satellite imagery (light, so it stands out on dark vegetation; the barangay lines there are white). KEEP IN SYNC with --baseline-color in styles/admin.css.
 function baselineColor(theme: Theme, satellite: boolean, onTiles: boolean) {
-  if (satellite) return '#b6f26b';
-  if (onTiles) return '#1e7b34';
-  return theme === 'dark' ? '#9ccb82' : '#2f5d3a';
+  if (satellite) return '#00e5ff';
+  if (onTiles) return '#8e24aa';
+  return theme === 'dark' ? '#d48cf0' : '#8e24aa';
 }
 
 function polygonStyle(opts: {
@@ -660,7 +663,8 @@ const BASELINE_PANEL_KEY = 'cg.baselinePanelOpen';
 const byName = (a: string, b: string) => a.localeCompare(b, undefined, { sensitivity: 'base', numeric: true });
 
 /** Every barangay in the bundled boundary file (one entry even when it has several polygons),
- *  with its stats when it has any, A to Z by barangay then municipality. */
+ *  with its stats when it has any. Barangays with an established baseline come first (pinned to the
+ *  top as soon as the live stats show one), then the rest; each group A to Z by barangay, then town. */
 function baselineAreas(statsByBarangay: Map<string, any[]>): BaselineArea[] {
   const areas = new Map<string, BaselineArea>();
   (barangays as any).features.forEach((f: any) => {
@@ -677,7 +681,9 @@ function baselineAreas(statsByBarangay: Map<string, any[]>): BaselineArea[] {
       collecting: rows.find((s) => s.monitoringStatus === 'collecting') ?? null,
     });
   });
-  return [...areas.values()].sort((a, b) => byName(a.barangay, b.barangay) || byName(a.municipality, b.municipality));
+  return [...areas.values()].sort((a, b) =>
+    Number(b.baselines.length > 0) - Number(a.baselines.length > 0) ||
+    byName(a.barangay, b.barangay) || byName(a.municipality, b.municipality));
 }
 
 /**
@@ -782,7 +788,7 @@ function BaselinePanel({
                   <span className="baseline-area-muni">{area.municipality}</span>
                 </span>
                 {!loading && (
-                  <span className={`baseline-pill${hasBaseline ? ' set' : ''}`}>{hasBaseline ? 'Baseline' : 'Gathering'}</span>
+                  <span className={`baseline-pill${hasBaseline ? ' set' : ''}`}>{hasBaseline ? 'Established' : 'Gathering'}</span>
                 )}
                 <span className="baseline-chevron" aria-hidden="true">&#9656;</span>
               </button>
@@ -795,16 +801,32 @@ function BaselinePanel({
                         {borrowed ? ` from ${borrowed.neighbourAreas ?? '?'} nearby barangays` : ''}
                         {provisional ? ' · may still change' : ''}
                       </p>
-                      {area.baselines.map((s) => (
+                      {area.baselines.filter((s) => s.baselineScans == null || s.baselineScans > 0).length === 0 && (
+                        <p className="baseline-meta">
+                          No disease reported in the baseline weeks: the usual level is 0 for every disease
+                          (Moderate if 3+ farms from 2+ farmers, Severe if 5+ farms from 3+ farmers).
+                        </p>
+                      )}
+                      {/* Only diseases with their own scans in the baseline (rows from before these counts
+                          existed have none recorded and still show). The warm-up is barangay-wide, so the
+                          other diseases also have a baseline, of 0. */}
+                      {area.baselines.filter((s) => s.baselineScans == null || s.baselineScans > 0).map((s) => (
                         <div key={s.diseaseCode} className="baseline-disease">
+                          <dl className="baseline-facts">
+                            <dt>Baseline status</dt><dd>Established</dd>
+                            <dt>Disease</dt><dd>{diseaseLabel(s.diseaseCode)}</dd>
+                            <dt>Verified scans</dt><dd>{s.baselineScans ?? '–'}</dd>
+                            <dt>Data collection period</dt><dd>{s.dataWeeks ? `${s.dataWeeks} week${s.dataWeeks === 1 ? '' : 's'}` : '–'}</dd>
+                            <dt>Reporting farmers</dt><dd>{s.baselineFarmers ?? '–'}</dd>
+                            <dt>Farms covered</dt><dd>{s.baselineFarmsCovered ?? '–'}</dd>
+                          </dl>
                           <div className="baseline-disease-row">
-                            <strong>{diseaseLabel(s.diseaseCode)}</strong>
                             <span>Normal: {usualText(s.baselineFarms)}</span>
                           </div>
                           <div className="baseline-meta">
                             This week: {farmsText(s.distinctFarms ?? 0)}
-                            {s.moderateAt != null && <> · Moderate if {s.moderateAt}+ farms</>}
-                            {s.severeAt != null && <> · Severe if {s.severeAt}+ farms</>}
+                            {s.moderateAt != null && <> · Moderate if {s.moderateAt}+ farms (2+ farmers)</>}
+                            {s.severeAt != null && <> · Severe if {s.severeAt}+ farms (3+ farmers)</>}
                             {s.excludedWeeks > 0 && (
                               <> · {s.excludedWeeks} outbreak week{s.excludedWeeks === 1 ? '' : 's'} left out</>
                             )}
@@ -1260,7 +1282,9 @@ export default function MapPage() {
             (disease above its normal level), each barangay first <strong>collects data</strong>: until it has
             at least 4 weeks since its first verified scan and 10 verified scans of any kind (healthy included),
             its outbreak status is <strong>Undetermined</strong> and no alerts are sent. After that, the
-            distinct farms reporting a disease in the last <strong>7 days</strong> are compared with the
+            distinct farms reporting a disease in the last <strong>7 days</strong> (each My Farms farm counts
+            separately; the app shares only from a registered farm; a scan without one counts as its account;
+            one farmer alone can never raise a level) are compared with the
             barangay's <strong>baseline</strong> for that disease: the average farms per week over up to 12
             earlier weeks (weeks with no scans at all are skipped; "provisional" until 12 weeks). Each report
             is also weighted by model confidence (80%+ = 1.0, 60–79% = 0.6, below 60% = 0.3). After 7 days a
@@ -1270,12 +1294,12 @@ export default function MapPage() {
           <ul className="tier-list">
             <li>
               <strong>Severe</strong> — at least <strong>3×</strong> the
-              baseline and at least 5 distinct farms, weighted score &ge; 4.0. Sends a potential-outbreak warning
+              baseline and at least 5 distinct farms from at least 3 different farmers, weighted score &ge; 4.0. Sends a potential-outbreak warning
               automatically.
             </li>
             <li>
               <strong>Moderate</strong> — at least <strong>2×</strong> the
-              baseline and at least 3 distinct farms, weighted score &ge; 2.0. Sends an awareness notice
+              baseline and at least 3 distinct farms from at least 2 different farmers, weighted score &ge; 2.0. Sends an awareness notice
               automatically. The distinct-farm minimums stop a single user's repeat scans, or a tiny baseline,
               from raising the level.
             </li>

@@ -118,6 +118,7 @@ export default defineSchema({
     windowEnd: v.number(),
     weightedScore: v.number(),
     distinctFarms: v.number(),
+    distinctFarmers: v.optional(v.number()), // different accounts behind those farms (one farmer can't raise a level)
     rawReportCount: v.number(),
     // Old rule (usual farms per 14 days); no longer written.
     usualFarms: v.optional(v.number()),
@@ -133,6 +134,11 @@ export default defineSchema({
     lastWeekFarms: v.optional(v.number()),   // farms in the 7 days before the current 7 (trend)
     dataWeeks: v.optional(v.number()),       // baseline weeks in which the barangay shared any scan
     historyScans: v.optional(v.number()),    // verified scans of any kind in those weeks (warm-up)
+    // This disease's own verified scans in the baseline weeks, and their distinct farmers (accounts)
+    // and farms (lib/outbreakRules.farmUnit) — shown in the admin Baselines panel.
+    baselineScans: v.optional(v.number()),
+    baselineFarmers: v.optional(v.number()),
+    baselineFarmsCovered: v.optional(v.number()),
     monitoringSince: v.optional(v.number()), // the barangay's first verified scan
     // Farm cut-offs from the baseline (lib/outbreakRules.classifyOutbreak).
     moderateAt: v.optional(v.number()),

@@ -32,6 +32,12 @@ export const OUTBREAK_RULES = {
   /** ...and at least this many independent farms, so tiny or zero baselines can't fire on 1–2 reports. */
   minModerateFarms: 3,
   minSevereFarms: 5,
+  /**
+   * ...from at least this many different farmers (accounts). Farms are counted per farm (farmUnit),
+   * so without this one farmer with several farms could raise a level alone.
+   */
+  minModerateFarmers: 2,
+  minSevereFarmers: 3,
   /** Weighted score needed (sum of the confidence weights below). */
   moderateScore: 2,
   severeScore: 4,
@@ -106,15 +112,17 @@ export function farmsNeeded(baseline: number, ratio: number, minFarms: number) {
  * Undetermined): nothing is known yet about what is normal there.
  */
 export function classifyOutbreak(
-  input: { farms: number; score: number; baseline: number; status: MonitoringStatus },
+  /** farmers = different accounts among those farms (defaults to farms, i.e. one farm each). */
+  input: { farms: number; farmers?: number; score: number; baseline: number; status: MonitoringStatus },
   rules: OutbreakRules = OUTBREAK_RULES,
 ) {
   const moderateAt = farmsNeeded(input.baseline, rules.moderateRatio, rules.minModerateFarms);
   const severeAt = farmsNeeded(input.baseline, rules.severeRatio, rules.minSevereFarms);
+  const farmers = input.farmers ?? input.farms;
   let tier: OutbreakTier = "mild";
   if (input.status !== "collecting") {
-    if (input.farms >= severeAt && input.score >= rules.severeScore) tier = "severe";
-    else if (input.farms >= moderateAt && input.score >= rules.moderateScore) tier = "moderate";
+    if (input.farms >= severeAt && farmers >= rules.minSevereFarmers && input.score >= rules.severeScore) tier = "severe";
+    else if (input.farms >= moderateAt && farmers >= rules.minModerateFarmers && input.score >= rules.moderateScore) tier = "moderate";
   }
   return { tier, moderateAt, severeAt };
 }
@@ -146,10 +154,11 @@ export function neighbourhoodWeeks(areas: { hasData: boolean; farms: number }[][
  * shown to admins for review instead.
  */
 export function isDataPoorCluster(
-  input: { farms: number; score: number; status: MonitoringStatus },
+  input: { farms: number; farmers?: number; score: number; status: MonitoringStatus },
   rules: OutbreakRules = OUTBREAK_RULES,
 ) {
-  return input.status === "collecting" && input.farms >= rules.minSevereFarms && input.score >= rules.severeScore;
+  return input.status === "collecting" && input.farms >= rules.minSevereFarms &&
+    (input.farmers ?? input.farms) >= rules.minSevereFarmers && input.score >= rules.severeScore;
 }
 
 /**
@@ -176,4 +185,15 @@ export function heatIntensity(input: {
   if (input.tier === "severe") return round(0.8 + 0.2 * clamp01((farms - severeAt) / severeAt));
   if (input.tier === "moderate") return round(0.5 + 0.28 * clamp01((farms - moderateAt) / (severeAt - moderateAt)));
   return round(Math.min(0.45, 0.12 + 0.33 * farms / moderateAt));
+}
+
+/**
+ * The unit an outbreak counts: the farm a scan was shared from (My Farms), else the account. A
+ * farmer's farms in different places are separately exposed, so each is its own unit, as in plant
+ * health surveillance, where the unit is the place of production or field (IPPC ISPM 5 / ISPM 10;
+ * field-level prevalence, Nutter et al.), and WOAH's "epidemiological unit" (a group with the same
+ * chance of exposure, e.g. a herd, not its owner). Repeat scans from one farm still count once.
+ */
+export function farmUnit(r: { farmId?: string | null; userId: string }): string {
+  return r.farmId ? `farm:${r.farmId}` : `user:${r.userId}`;
 }

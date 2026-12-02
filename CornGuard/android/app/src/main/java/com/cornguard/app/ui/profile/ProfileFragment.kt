@@ -110,6 +110,11 @@ class ProfileFragment : Fragment() {
                 if (_binding == null) return@collect
                 farmAdapter.submitList(farms)
                 binding.profileFarmsEmpty.visibility = if (farms.isEmpty()) View.VISIBLE else View.GONE
+                // Same cap as the backend (users.createFarm MAX_FARMS).
+                val full = farms.size >= MAX_FARMS
+                binding.profileAddFarmButton.isEnabled = !full
+                binding.profileAddFarmButton.text =
+                    getString(if (full) R.string.profile_farms_limit else R.string.profile_add_farm_action)
             }
         }
     }
@@ -157,5 +162,7 @@ class ProfileFragment : Fragment() {
 
     companion object {
         const val RESULT_PROFILE_CHANGED = "profile_changed"
+        /** Farms per account; KEEP IN SYNC with backend/convex/users.ts MAX_FARMS. */
+        private const val MAX_FARMS = 5
     }
 }

@@ -103,7 +103,7 @@ export const weeklyReports = query({
       if (!suspended.has(r.userId)) suspended.set(r.userId, (await ctx.db.get(r.userId))?.accountStatus === "suspended");
       if (suspended.get(r.userId)) continue;
       records.push({
-        userId: r.userId, diseaseCode: r.diseaseCode, barangay: r.barangay, municipality: r.municipality, capturedAt: r.capturedAt,
+        userId: r.userId, farmId: r.farmId ?? null, diseaseCode: r.diseaseCode, barangay: r.barangay, municipality: r.municipality, capturedAt: r.capturedAt,
       });
     }
     return { weekStarts: starts, rows: aggregateWeekly(records, starts), truncated: scanned > WEEKLY_MAX_SCAN };
@@ -189,7 +189,8 @@ const nameOf = (u: Doc<"users"> | null) => u?.name ?? u?.email ?? "Unknown";
 /** A stats row that is a data-poor cluster (lib/outbreakRules.isDataPoorCluster). */
 function isClusterRow(s: Doc<"barangayDiseaseStats">) {
   return isDataPoorCluster({
-    farms: s.distinctFarms, score: s.weightedScore, status: s.monitoringStatus ?? "collecting",
+    farms: s.distinctFarms, farmers: s.distinctFarmers ?? s.distinctFarms, score: s.weightedScore,
+    status: s.monitoringStatus ?? "collecting",
   });
 }
 

@@ -63,6 +63,8 @@ export const share = mutation({
     const user = await requireActiveUser(ctx);
     // A scan shared from one of the farmer's farms is filed at that farm: its barangay counts the
     // report and its pin places the dot. The phone's values are ignored (the farm is the authority).
+    // The app shares only from a registered farm (My Farms). A share without one (older app versions,
+    // test scripts) is still accepted and counts as the farmer's account (lib/outbreakRules.farmUnit).
     let farm: Doc<"farms"> | null = null;
     if (farmId) {
       const id = ctx.db.normalizeId("farms", farmId);

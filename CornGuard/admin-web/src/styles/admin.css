@@ -37,6 +37,7 @@
   --brand-hover: #285032;
   --brand-contrast: #ffffff;
   --brand-text: #2f5d3a;
+  --baseline-color: #8e24aa; /* the map's "Baseline set" outline (MapPage baselineColor) */
   --brand-soft: #e6ece2;
   --leaf: #6a9a3a;
   --soil: #7b5b3e;
@@ -109,6 +110,7 @@
     --brand-hover: #9dc886;
     --brand-contrast: #10210c;
     --brand-text: #9ccb82;
+    --baseline-color: #d48cf0;
     --brand-soft: rgba(141, 191, 114, 0.12);
     --leaf: #9ccb82;
     --soil: #c8a885;
@@ -1514,8 +1516,8 @@ a:hover { text-decoration: underline; text-underline-offset: 2px; }
   color: var(--text-muted);
 }
 .baseline-pill.set {
-  border-color: var(--brand-text); /* the map's baseline outline */
-  color: var(--brand-text);
+  border-color: var(--baseline-color); /* the map's baseline outline */
+  color: var(--baseline-color);
 }
 .baseline-chevron {
   flex: none;
@@ -1554,6 +1556,16 @@ a:hover { text-decoration: underline; text-underline-offset: 2px; }
   justify-content: space-between;
   gap: 8px;
 }
+/* Baseline facts under a barangay's name: label left, value right. */
+.baseline-facts {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 2px 12px;
+  margin: 0 0 6px;
+  font-size: 12px;
+}
+.baseline-facts dt { color: var(--text-muted); }
+.baseline-facts dd { margin: 0; text-align: right; font-weight: 600; color: var(--text-primary); }
 .baseline-show {
   margin-top: 10px;
   appearance: none;
