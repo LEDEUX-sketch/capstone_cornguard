@@ -2,11 +2,18 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  OUTBREAK_RULES, WEEK_MS, classifyOutbreak, farmUnit, farmsNeeded, heatIntensity, isDataPoorCluster, monitoringStatus, neighbourhoodWeeks,
-  weeklyBaseline, weightOf,
+  OUTBREAK_RULES, WEEK_MS, classifyOutbreak, farmUnit, farmsNeeded, heatIntensity, isDataPoorCluster, mayBorrowBaseline,
+  monitoringStatus, neighbourhoodWeeks, weeklyBaseline, weightOf,
 } from "../convex/lib/outbreakRules.ts";
 
 const NOW = 1_800_000_000_000;
+
+test("borrowing: only 4 weeks after the barangay's first disease report", () => {
+  assert.equal(mayBorrowBaseline(null, NOW), false);                    // no disease report yet: never
+  assert.equal(mayBorrowBaseline(NOW - 3.9 * WEEK_MS, NOW), false);     // still collecting its own data
+  assert.equal(mayBorrowBaseline(NOW - 4 * WEEK_MS, NOW), true);
+  assert.equal(mayBorrowBaseline(NOW - 10 * WEEK_MS, NOW), true);
+});
 
 test("confidence weights", () => {
   assert.equal(weightOf(0.93), 1.0);

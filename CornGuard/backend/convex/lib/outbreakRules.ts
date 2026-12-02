@@ -102,6 +102,15 @@ export function monitoringStatus(
   return input.dataWeeks >= rules.baselineWeeks ? "established" : "provisional";
 }
 
+/**
+ * Whether a barangay that is still collecting data may borrow its neighbours' baseline: only once
+ * `warmupWeeks` have passed since its first verified disease report (any disease). Until then it
+ * collects its own data; a barangay with no disease report yet never borrows.
+ */
+export function mayBorrowBaseline(firstDiseaseAt: number | null, now: number, rules: OutbreakRules = OUTBREAK_RULES) {
+  return firstDiseaseAt !== null && now - firstDiseaseAt >= rules.warmupWeeks * WEEK_MS;
+}
+
 /** Farms needed for a level: `ratio` × the baseline, but never fewer than `minFarms`. */
 export function farmsNeeded(baseline: number, ratio: number, minFarms: number) {
   return Math.max(minFarms, Math.ceil(ratio * baseline - 1e-9));

@@ -24,7 +24,7 @@ export function Sidebar({ open, onClose }: { open: boolean; onClose: () => void 
       { path: '/map', label: 'Outbreak Map', icon: 'map' },
     ] },
     { label: 'Operations', items: [
-      { path: '/outbreaks', label: 'Outbreaks', icon: 'alert' },
+      { path: '/outbreaks', label: 'Outbreaks', icon: 'alert', count: stats?.outbreaksPending },
       { path: '/moderation', label: 'Review', icon: 'shield', count: toReview },
     ] },
     { label: 'Content', items: [

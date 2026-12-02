@@ -45,11 +45,13 @@ import {
 // (same stops as the heat ramp, so a marker and its barangay agree). Letter colour keeps 4.5:1 on
 // each fill. KEEP IN SYNC with the app: outbreak-map.html LEVEL.light and values/colors.xml level_*.
 const TIER_COLOR: Record<string, string> = {
+  // Pending validation: blue-grey (KEEP IN SYNC with --review-color and the app's outbreak-map.html).
+  review: '#5c7a99',
   mild: '#3f7f2c',
   moderate: '#c9962b',
   severe: '#c62828',
 };
-const TIER_LETTER: Record<string, string> = { mild: '#ffffff', moderate: '#1e1606', severe: '#ffffff' };
+const TIER_LETTER: Record<string, string> = { review: '#ffffff', mild: '#ffffff', moderate: '#1e1606', severe: '#ffffff' };
 
 // Marker shape + letter = which disease. Replaces caps 3's coloured rings, which were hard to
 // tell apart against the fill colour.
@@ -68,7 +70,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 // Size also tracks severity, so the map stays readable for red-green colourblind viewers
 // instead of relying on hue alone.
-const TIER_SIZE: Record<string, number> = { severe: 28, moderate: 24, mild: 20 };
+const TIER_SIZE: Record<string, number> = { severe: 28, moderate: 24, review: 24, mild: 20 };
 
 /** One marker as inline SVG (24x24 box): severity-coloured shape, white outline, readable letter. */
 function markerSvg(mark: Mark, fill: string, size: number, letterColor = '#ffffff') {
@@ -145,11 +147,13 @@ function Legend({ theme, showHeat, showMarkers, baseline }: { theme: Theme; show
             <span style="left:50%">Moderate<br>2×</span>
             <span style="left:80%">Severe<br>3×</span>
           </div>
+          <div class="legend-caption">Shade deepens as more farms report, to dark red far above Severe.</div>
           <div class="legend-row"><span class="swatch" style="box-sizing:border-box;border:1px dashed ${hatch.line};background:repeating-linear-gradient(135deg, ${hatch.line} 0 1px, ${hatch.bg} 1px 5px)"></span>Collecting data</div>` : '';
       const markerRows = showMarkers ? `
           <h4 class="legend-sub">Disease markers</h4>
           ${(['severe', 'moderate', 'mild'] as const).map((tier) =>
             `<div class="legend-row">${swatch({ shape: 'circle', letter: '' }, TIER_COLOR[tier])}${tier[0].toUpperCase() + tier.slice(1)}</div>`).join('')}
+          <div class="legend-row">${swatch({ shape: 'circle', letter: '' }, TIER_COLOR.review)}Under review</div>
           <div class="legend-row" style="opacity:0.75">${swatch({ shape: 'circle', letter: '' }, RECENT_COLOR)}Reported 2–4 weeks ago</div>
           ${Object.keys(DISEASE_MARK).map((name) =>
             `<div class="legend-row">${swatch(DISEASE_MARK[name], NEUTRAL)}${diseaseLabel(name)}</div>`).join('')}` : '';
@@ -158,6 +162,7 @@ function Legend({ theme, showHeat, showMarkers, baseline }: { theme: Theme; show
         <h4 class="legend-toggle">Legend &#9656;</h4>
         <div class="legend-body">
           ${heatRows}
+          <div class="legend-row"><span class="swatch" style="box-sizing:border-box;border:2px dashed ${TIER_COLOR.review};background:${TIER_COLOR.review}33;border-radius:3px"></span>Under review (awaiting admin validation)</div>
           <div class="legend-row"><span class="swatch" style="box-sizing:border-box;border:2px solid ${baseline};border-radius:3px"></span>Baseline set (click the area for details)</div>
           ${markerRows}
         </div>
@@ -215,13 +220,20 @@ function baselineColor(theme: Theme, satellite: boolean, onTiles: boolean) {
 
 function polygonStyle(opts: {
   heat: AreaHeat;
+  /** A potential outbreak here is waiting for an admin (pending validation). */
+  review: boolean;
   monitored: boolean;
   theme: Theme;
   satellite: boolean;
   onTiles: boolean;
   showHeat: boolean;
 }): L.PathOptions {
-  const { heat, monitored, theme, satellite, onTiles, showHeat } = opts;
+  const { heat, review, monitored, theme, satellite, onTiles, showHeat } = opts;
+  if (review) {
+    // "Under review": blue-grey, dashed, over the heat (whose level is capped until an admin confirms).
+    const c = satellite ? '#b9d3ee' : theme === 'dark' ? '#8fa9c4' : '#5c7a99';
+    return { fill: true, fillColor: c, fillOpacity: 0.4, color: c, opacity: 1, weight: 2.5, dashArray: '6 4' };
+  }
   if (showHeat && heat && 'heat' in heat) {
     const fill = rampColor(heat.heat, theme);
     return { fill: true, fillColor: fill, fillOpacity: HEAT_FILL_OPACITY, color: strokeFor(fill, theme), opacity: 1, weight: 1, dashArray: undefined };
@@ -651,6 +663,22 @@ function usualText(baselineFarms: number) {
   return b < 1 ? 'less than 1 a week' : `about ${Math.round(b)} a week`;
 }
 
+/** "1 nearby barangay" / "3 nearby barangays". */
+function nearbyText(n: number | null | undefined) {
+  return n == null ? 'nearby barangays' : `${n} nearby barangay${n === 1 ? '' : 's'}`;
+}
+
+/**
+ * The diseases listed in an area's Baselines box. Own baseline: only diseases with their own scans in
+ * the baseline weeks (rows from before these counts existed have none recorded and still show); the
+ * warm-up is barangay-wide, so the other diseases also have a baseline, of 0. Borrowed baseline: the
+ * area has no scans of its own, so list the diseases whose borrowed usual level is above 0.
+ */
+function shownBaselines(area: BaselineArea) {
+  return area.baselines.filter((s) =>
+    s.baselineSource === 'neighbours' ? Number(s.baselineFarms) > 0 : s.baselineScans == null || s.baselineScans > 0);
+}
+
 type BaselineArea = {
   key: string;
   barangay: string;
@@ -788,7 +816,9 @@ function BaselinePanel({
                   <span className="baseline-area-muni">{area.municipality}</span>
                 </span>
                 {!loading && (
-                  <span className={`baseline-pill${hasBaseline ? ' set' : ''}`}>{hasBaseline ? 'Established' : 'Gathering'}</span>
+                  <span className={`baseline-pill${borrowed ? ' borrowed' : hasBaseline ? ' set' : ''}`}>
+                    {borrowed ? 'Borrowed' : hasBaseline ? 'Established' : 'Gathering'}
+                  </span>
                 )}
                 <span className="baseline-chevron" aria-hidden="true">&#9656;</span>
               </button>
@@ -796,29 +826,41 @@ function BaselinePanel({
                 <div id={bodyId} className="baseline-area-body">
                   {hasBaseline ? (
                     <>
-                      <p className="baseline-meta">
-                        Based on {weeks} week{weeks === 1 ? '' : 's'} of reports
-                        {borrowed ? ` from ${borrowed.neighbourAreas ?? '?'} nearby barangays` : ''}
-                        {provisional ? ' · may still change' : ''}
-                      </p>
-                      {area.baselines.filter((s) => s.baselineScans == null || s.baselineScans > 0).length === 0 && (
+                      {borrowed ? (
+                        <p className="baseline-meta baseline-borrowed-note">
+                          Borrowed baseline: {area.barangay} doesn't have enough data of its own yet, so it uses the
+                          usual levels of {nearbyText(borrowed.neighbourAreas)} ({weeks} week{weeks === 1 ? '' : 's'} of
+                          reports). It started borrowing because it still lacked data {WARMUP_WEEKS} weeks after its first
+                          disease report, and keeps using them until it has {WARMUP_SCANS} verified scans of its own, then
+                          switches to its own baseline automatically.
+                        </p>
+                      ) : (
                         <p className="baseline-meta">
-                          No disease reported in the baseline weeks: the usual level is 0 for every disease
-                          (Moderate if 3+ farms from 2+ farmers, Severe if 5+ farms from 3+ farmers).
+                          Based on {weeks} week{weeks === 1 ? '' : 's'} of reports
+                          {provisional ? ' · may still change' : ''}
                         </p>
                       )}
-                      {/* Only diseases with their own scans in the baseline (rows from before these counts
-                          existed have none recorded and still show). The warm-up is barangay-wide, so the
-                          other diseases also have a baseline, of 0. */}
-                      {area.baselines.filter((s) => s.baselineScans == null || s.baselineScans > 0).map((s) => (
+                      {shownBaselines(area).length === 0 && (
+                        <p className="baseline-meta">
+                          No disease reported in the baseline weeks{borrowed ? ' of the nearby barangays' : ''}: the
+                          usual level is 0 for every disease (Moderate if 3+ farms from 2+ farmers, Severe if 5+ farms
+                          from 3+ farmers).
+                        </p>
+                      )}
+                      {shownBaselines(area).map((s) => (
                         <div key={s.diseaseCode} className="baseline-disease">
                           <dl className="baseline-facts">
-                            <dt>Baseline status</dt><dd>Established</dd>
+                            <dt>Baseline status</dt>
+                            <dd>{s.baselineSource === 'neighbours' ? 'Borrowed from nearby barangays' : 'Established'}</dd>
                             <dt>Disease</dt><dd>{diseaseLabel(s.diseaseCode)}</dd>
-                            <dt>Verified scans</dt><dd>{s.baselineScans ?? '–'}</dd>
                             <dt>Data collection period</dt><dd>{s.dataWeeks ? `${s.dataWeeks} week${s.dataWeeks === 1 ? '' : 's'}` : '–'}</dd>
-                            <dt>Reporting farmers</dt><dd>{s.baselineFarmers ?? '–'}</dd>
-                            <dt>Farms covered</dt><dd>{s.baselineFarmsCovered ?? '–'}</dd>
+                            {s.baselineSource !== 'neighbours' && (
+                              <>
+                                <dt>Verified scans</dt><dd>{s.baselineScans ?? '–'}</dd>
+                                <dt>Reporting farmers</dt><dd>{s.baselineFarmers ?? '–'}</dd>
+                                <dt>Farms covered</dt><dd>{s.baselineFarmsCovered ?? '–'}</dd>
+                              </>
+                            )}
                           </dl>
                           <div className="baseline-disease-row">
                             <span>Normal: {usualText(s.baselineFarms)}</span>
@@ -840,6 +882,12 @@ function BaselinePanel({
                         {loading ? 'Loading…' : 'No baseline established: gathering data'}
                       </p>
                       {area.collecting && <p className="baseline-meta">{undeterminedText(area.collecting)}</p>}
+                      {!loading && (
+                        <p className="baseline-meta">
+                          If it still lacks data {WARMUP_WEEKS} weeks after its first disease report, it borrows the usual
+                          levels of nearby barangays until it has enough of its own.
+                        </p>
+                      )}
                     </>
                   )}
                   <button type="button" className="baseline-show" onClick={() => onShow(area)}>
@@ -893,7 +941,8 @@ export default function MapPage() {
       const area = `${s.barangay}||${s.municipality}`;
       if (!statsByBarangay.has(area)) statsByBarangay.set(area, []);
       statsByBarangay.get(area)!.push(s);
-      tierByBarangayDisease.set(`${area}||${s.diseaseCode}`, s.severityTier);
+      // Pending validation shows as "review" (blue-grey) until an admin confirms the level.
+      tierByBarangayDisease.set(`${area}||${s.diseaseCode}`, s.validation === 'pending' ? 'review' : s.severityTier);
       statByBarangayDisease.set(`${area}||${s.diseaseCode}`, s);
     });
   }
@@ -932,18 +981,24 @@ export default function MapPage() {
     rows.forEach((r, key) => heat.set(key, areaHeat(r)));
     return heat;
   }, [stats, filters]);
+  // Barangays with a potential outbreak waiting for validation (any disease passing the filters).
+  const reviewAreas = useMemo(() => new Set((stats ?? [])
+    .filter((s: any) => s.validation === 'pending' && statMatches(s, filters))
+    .map((s: any) => `${s.barangay}||${s.municipality}`)), [stats, filters]);
+  const reviewKey = [...reviewAreas].sort().join('|');
   const heatKey = [...heatByArea.entries()].map(([k, h]) => `${k}:${h && 'heat' in h ? h.heat.toFixed(3) : 'c'}`).join('|');
   // Street tiles at every zoom when ticked: a ticked box with a blank province view looked broken.
   const onTiles = basemap === 'map' && streetTiles;
   // Everything styleFeature reads, through a ref (one function identity; see polygonStyle's note).
-  const styleInputs = useRef({ heatByArea, theme, onTiles, showHeat });
-  styleInputs.current = { heatByArea, theme, onTiles, showHeat };
+  const styleInputs = useRef({ heatByArea, reviewAreas, theme, onTiles, showHeat });
+  styleInputs.current = { heatByArea, reviewAreas, theme, onTiles, showHeat };
   const styleFeature = useMemo(
     () => (feature?: any) => {
       const key = `${feature?.properties?.barangay}||${feature?.properties?.municipality}`;
-      const { heatByArea: heat, theme: t, onTiles: tiles, showHeat: heatOn } = styleInputs.current;
+      const { heatByArea: heat, reviewAreas: review, theme: t, onTiles: tiles, showHeat: heatOn } = styleInputs.current;
       return polygonStyle({
         heat: heat.get(key) ?? null,
+        review: review.has(key),
         monitored: monitoredRef.current.has(key),
         theme: t,
         satellite: basemapRef.current === 'satellite',
@@ -960,9 +1015,9 @@ export default function MapPage() {
       // Keep the search highlight's outline on top of the new fill.
       if (highlightedRef.current.includes(path)) path.setStyle(highlightStyle(basemapRef.current === 'satellite'));
     });
-  }, [monitoredKey, basemap, styleFeature, heatKey, theme, onTiles, showHeat]);
+  }, [monitoredKey, basemap, styleFeature, heatKey, reviewKey, theme, onTiles, showHeat]);
 
-  // Hatching + centroid glows, under the polygons.
+  // Hatching for collecting barangays, under the polygons.
   const heatLayerRef = useRef<HeatLayer | null>(null);
   useEffect(() => {
     if (!map || !showHeat) return;
@@ -972,7 +1027,11 @@ export default function MapPage() {
         barangayLayerRef.current?.eachLayer((l) => out.push(l));
         return out;
       },
-      (l) => styleInputs.current.heatByArea.get(`${l.feature?.properties?.barangay}||${l.feature?.properties?.municipality}`) ?? null,
+      (l) => {
+        const key = `${l.feature?.properties?.barangay}||${l.feature?.properties?.municipality}`;
+        // Under review: no hatch; the polygon draws it blue-grey and dashed.
+        return styleInputs.current.reviewAreas.has(key) ? null : styleInputs.current.heatByArea.get(key) ?? null;
+      },
       () => styleInputs.current.theme,
     );
     layer.addTo(map);
@@ -1167,7 +1226,10 @@ export default function MapPage() {
                   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
                 const level = (stat: any) => stat.monitoringStatus === 'collecting'
                   ? '<span class="map-popup-level collecting">Not enough data yet</span>'
-                  : `<span class="map-popup-level ${stat.severityTier}">${esc(stat.severityTier)}</span>`;
+                  : stat.validation === 'pending'
+                    ? `<span class="map-popup-level review">Under review (${esc(stat.pendingLevel ?? stat.computedTier)})</span>` +
+                      ` <a href="/outbreaks" class="map-popup-link">Validate</a>`
+                    : `<span class="map-popup-level ${stat.severityTier}">${esc(stat.severityTier)}${stat.validation === 'confirmed' ? ' · confirmed' : ''}</span>`;
                 let popupContent = `
                   <div class="map-popup">
                     <div class="map-popup-title">${esc(barangayName)}</div>

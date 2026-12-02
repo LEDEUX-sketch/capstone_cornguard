@@ -1,16 +1,15 @@
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
-import { MutationCtx, internalMutation, query } from "./_generated/server";
+import { MutationCtx, QueryCtx, internalMutation, query } from "./_generated/server";
 import { Doc, Id } from "./_generated/dataModel";
 import { currentUserId } from "./lib/access";
 import {
-  BaselineSource, OUTBREAK_RULES, WEEK_MS, classifyOutbreak, farmUnit, heatIntensity, monitoringStatus, neighbourhoodWeeks,
+  BaselineSource, OUTBREAK_RULES, WEEK_MS, classifyOutbreak, farmUnit, heatIntensity, mayBorrowBaseline, monitoringStatus,
+  neighbourhoodWeeks,
   weeklyBaseline, weightOf,
 } from "./lib/outbreakRules";
 import { BARANGAY_NEIGHBORS } from "./barangayNeighbors";
-import { DISEASE_LABEL, autoAlert } from "./outbreakAlerts";
-
-const TIER_RANK = { mild: 0, moderate: 1, severe: 2 } as const;
+import { DISEASE_LABEL, raisePending, validationIndex } from "./outbreakAlerts";
 
 /**
  * Barangay-level outbreak level for the heatmap, originally ported from caps 3. Only verified
@@ -46,8 +45,8 @@ export async function scheduleRecompute(
  * in each baseline week (and whether the barangay scanned anything at all that week), its scan count
  * over those weeks, and its first verified scan ever.
  */
-async function areaHistory(
-  ctx: MutationCtx,
+export async function areaHistory(
+  ctx: QueryCtx,
   { barangay, municipality, diseaseCode, windowStart, isSuspended }: {
     barangay: string; municipality: string; diseaseCode: string; windowStart: number;
     isSuspended: (userId: Id<"users">) => Promise<boolean>;
@@ -87,6 +86,8 @@ async function areaHistory(
   // many scans there were, and when the barangay first shared a verified scan.
   const weekScans = new Array<number>(weeks + 1).fill(0);
   let firstScanAt: number | null = null;
+  // Its first verified disease report (any disease, not healthy): starts the wait before borrowing.
+  let firstDiseaseAt: number | null = null;
   for (const code of ALL_CODES) {
     for (const r of await verifiedFor(code)) {
       if (!(await isSuspended(r.userId))) weekScans[weekOf(r.capturedAt)]++;
@@ -98,12 +99,16 @@ async function areaHistory(
       .order("asc")
       .first();
     if (first && (firstScanAt === null || first.capturedAt < firstScanAt)) firstScanAt = first.capturedAt;
+    if (first && code !== HEALTHY && (firstDiseaseAt === null || first.capturedAt < firstDiseaseAt)) {
+      firstDiseaseAt = first.capturedAt;
+    }
   }
   return {
     inWindow,
     baselineWeeks: weekFarms.slice(1).map((farms, i) => ({ hasData: weekScans[i + 1] > 0, farms: farms.size })),
     historyScans: weekScans.slice(1).reduce((a, b) => a + b, 0),
     firstScanAt,
+    firstDiseaseAt,
     lastWeekFarms: weekFarms[1].size,
     baselineScans,
     baselineFarmers: baselineFarmers.size,
@@ -136,9 +141,11 @@ export const recompute = internalMutation({
     let baselineSource: BaselineSource = "own";
     let neighbourAreas: number | undefined;
 
-    // Not enough data of its own: borrow the neighbourhood's (it + bordering barangays), averaged per
-    // active barangay. Only the baseline is borrowed; this week's farms are still its own.
-    if (status === "collecting") {
+    // Still not enough data of its own 4 weeks after its first disease report: borrow the
+    // neighbourhood's (it + bordering barangays), averaged per active barangay. Before that it
+    // collects its own data (lib/outbreakRules.mayBorrowBaseline). Only the baseline is borrowed;
+    // this week's farms are still its own.
+    if (status === "collecting" && mayBorrowBaseline(own.firstDiseaseAt, now)) {
       const areas = [own];
       for (const key of BARANGAY_NEIGHBORS[`${barangay}||${municipality}`] ?? []) {
         const [b, m] = key.split("||");
@@ -219,21 +226,22 @@ export const recompute = internalMutation({
       // Also kept with no reports this week once the baseline exists, for the admin map's usual levels.
       await ctx.db.insert("barangayDiseaseStats", row);
     }
-    // When the level goes UP (to moderate, or to severe, also straight from mild), farmers in and
-    // around the barangay are alerted automatically. Going down sends nothing, and nothing is sent
-    // while the barangay is still collecting data (classifyOutbreak keeps it Mild then).
-    const rose = TIER_RANK[severityTier] > TIER_RANK[existing?.severityTier ?? "mild"];
-    if (rose && severityTier !== "mild" && status !== "collecting") {
-      await autoAlert(ctx, {
-        barangay, municipality, diseaseCode, level: severityTier,
-        // Why it fired, kept on the alert (this row's numbers keep rolling afterwards).
-        snapshot: {
+    // Admin validation (outbreakAlerts.raisePending): a level above what an admin confirmed opens a
+    // review ("pending") instead of alerting farmers; an open review follows the level, and expires if
+    // it drops back to Mild. Nothing happens while the barangay is still collecting data
+    // (classifyOutbreak keeps it Mild then).
+    if (status !== "collecting" || existing) {
+      await raisePending(ctx, {
+        barangay, municipality, diseaseCode, tier: severityTier, farms: distinctFarms,
+        // Why it was flagged, kept on the review (this row's numbers keep rolling afterwards).
+        snapshotFor: (level) => ({
           farms: distinctFarms,
+          farmers: distinctFarmers,
           baselineFarms,
-          threshold: (severityTier === "severe" ? severeAt : moderateAt) ?? 0,
+          threshold: (level === "severe" ? severeAt : moderateAt) ?? 0,
           monitoringStatus: status,
           baselineSource,
-        },
+        }),
       });
     }
   },
@@ -263,14 +271,22 @@ export const getAllStats = query({
   handler: async (ctx, { includeBaselines }) => {
     if (!(await currentUserId(ctx))) return [];
     const rows = await ctx.db.query("barangayDiseaseStats").collect();
+    // Admin validation: the maps never show a level an admin hasn't confirmed. `severityTier` is the
+    // shown level (older apps read only this, so they never show red before approval);
+    // `computedTier` is the calculated one and `validation` says if it is under review.
+    const validate = await validationIndex(ctx);
     return rows
       .filter((r) => r.rawReportCount > 0 ||
         (includeBaselines === true && (r.monitoringStatus ?? "collecting") !== "collecting"))
-      .map((r) => ({
+      .map((r) => ({ r, v: validate(r.barangay, r.municipality, r.diseaseCode, r.severityTier) }))
+      .map(({ r, v }) => ({
         barangay: r.barangay,
         municipality: r.municipality,
         diseaseCode: r.diseaseCode,
-        severityTier: r.severityTier,
+        severityTier: v.tier,
+        computedTier: r.severityTier,
+        validation: v.validation,
+        pendingLevel: v.pendingLevel,
         weightedScore: r.weightedScore,
         distinctFarms: r.distinctFarms,
         rawReportCount: r.rawReportCount,
@@ -286,10 +302,11 @@ export const getAllStats = query({
         monitoringSince: r.monitoringSince ?? null,
         moderateAt: r.moderateAt ?? null,
         severeAt: r.severeAt ?? null,
-        isActiveOutbreak: r.isActiveOutbreak,
+        // A confirmed Severe level only.
+        isActiveOutbreak: v.tier === "severe",
         // Fixed-scale map heat (lib/outbreakRules.heatIntensity); null while collecting data.
         intensity: heatIntensity({
-          tier: r.severityTier,
+          tier: v.tier,
           status: r.monitoringStatus ?? "collecting",
           farms: r.distinctFarms,
           moderateAt: r.moderateAt ?? null,

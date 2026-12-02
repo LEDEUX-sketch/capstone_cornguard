@@ -163,8 +163,9 @@ export const sendTestAlert = internalMutation({
     if (!(diseaseCode in DISEASE_LABEL)) throw new ConvexError("Unknown disease code.");
     const now = Date.now();
     const outbreakId = await ctx.db.insert("outbreaks", {
-      barangay, municipality, diseaseCodes: [diseaseCode], status: "approved", source: "manual",
-      declaredAt: now, reviewedAt: now, message: "TEST NOTIFICATION — please ignore.",
+      // "manual" rows never count as a confirmation for the maps (outbreakAlerts.validationIndex).
+      barangay, municipality, diseaseCode, diseaseCodes: [diseaseCode], level: "severe", status: "confirmed",
+      source: "manual", declaredAt: now, reviewedAt: now, confirmedAt: now, message: "TEST NOTIFICATION — please ignore.",
     });
     await ctx.scheduler.runAfter(0, internal.outbreakAlerts.sendOutbreak, { outbreakId });
     return outbreakId;

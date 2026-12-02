@@ -3,9 +3,11 @@
 // maps must filter the same way. Update both or neither.
 
 /** The three tiers from barangayStats plus 'past' for stage "recent" (14-28 day old) reports. */
-export type SeverityKey = 'severe' | 'moderate' | 'mild' | 'past';
+/** 'review' = the level went up but an admin hasn't confirmed it yet (pending validation). */
+export type SeverityKey = 'review' | 'severe' | 'moderate' | 'mild' | 'past';
 
 export const SEVERITY_OPTIONS: { key: SeverityKey; label: string }[] = [
+  { key: 'review', label: 'Under review' },
   { key: 'severe', label: 'Severe' },
   { key: 'moderate', label: 'Moderate' },
   { key: 'mild', label: 'Mild' },
@@ -31,8 +33,8 @@ export function matchesFilters(diseaseCode: string, sev: SeverityKey, f: MapFilt
 }
 
 /** Whether a barangay stat row (always a current tier, never 'past') passes the filters. */
-export function statMatches(stat: { diseaseCode: string; severityTier: string }, f: MapFilters) {
-  return matchesFilters(stat.diseaseCode, stat.severityTier as SeverityKey, f);
+export function statMatches(stat: { diseaseCode: string; severityTier: string; validation?: string | null }, f: MapFilters) {
+  return matchesFilters(stat.diseaseCode, (stat.validation === 'pending' ? 'review' : stat.severityTier) as SeverityKey, f);
 }
 
 /** Toggles one key; selecting every key collapses back to "All" (empty). */

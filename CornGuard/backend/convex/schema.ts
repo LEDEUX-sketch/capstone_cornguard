@@ -13,6 +13,9 @@ export const moderationStatus = v.union(
   v.literal("hidden"),
   v.literal("removed"),
 );
+export const outbreakStatus = v.union(
+  v.literal("pending"), v.literal("confirmed"), v.literal("rejected"), v.literal("expired"),
+);
 export const reportTargetType = v.union(v.literal("post"), v.literal("comment"));
 
 /** Treatment guide review tier; KEEP IN SYNC with the app's model/ReviewStatus.kt stored values. */
@@ -157,20 +160,27 @@ export default defineSchema({
   outbreaks: defineTable({
     barangay: v.string(),
     municipality: v.string(),
+    // One disease per outbreak (admin validation reviews one barangay + disease at a time).
+    diseaseCode: v.string(),
+    /** Always [diseaseCode]; kept for the notification code and older readers. */
     diseaseCodes: v.array(v.string()),
-    // Missing on rows from before moderate alerts existed: those were all severe.
-    level: v.optional(v.union(v.literal("moderate"), v.literal("severe"))),
-    status: v.union(
-      v.literal("scheduled"), v.literal("sent"), v.literal("dismissed"),
-      v.literal("pending"), v.literal("approved"),
-    ),
+    level: v.union(v.literal("moderate"), v.literal("severe")),
+    // Admin validation (lib/outbreakValidation.ts): a detected rise is "pending" until an admin
+    // confirms or rejects it; "expired" = the level dropped back before anyone reviewed it.
+    status: outbreakStatus,
     // "manual" = a CLI test alert (devAccounts.sendTestAlert); admins can no longer raise alerts by hand.
     source: v.union(v.literal("automatic"), v.literal("manual")),
     declaredAt: v.number(),
     message: v.optional(v.string()),   // custom text (test alerts)
+    // Audit trail of the admin decision: who, when, remarks (required reason when rejected).
     reviewedBy: v.optional(v.id("users")),
     reviewedAt: v.optional(v.number()),
     note: v.optional(v.string()),
+    confirmedAt: v.optional(v.number()),
+    /** Farms in the area when the admin decided (a rejection reopens only with more farms). */
+    farmsAtReview: v.optional(v.number()),
+    /** When farmers were notified; set once, so a confirmed outbreak is never announced twice. */
+    announcedAt: v.optional(v.number()),
     recipientsNotified: v.optional(v.number()),
     // Why it fired, per disease, as of the moment it fired (missing on older rows and test alerts).
     trigger: v.optional(v.array(v.object({
@@ -180,11 +190,12 @@ export default defineSchema({
       threshold: v.number(),
       monitoringStatus: v.string(),
       baselineSource: v.optional(v.string()),
+      farmers: v.optional(v.number()),
     }))),
   })
     .index("by_status", ["status"])
     .index("by_area_status", ["barangay", "municipality", "status"])
-    .index("by_area_level", ["barangay", "municipality", "level", "declaredAt"]),
+    .index("by_area_disease", ["barangay", "municipality", "diseaseCode"]),
 
   communityPosts: defineTable({
     userId: v.id("users"),

@@ -37,7 +37,8 @@
   --brand-hover: #285032;
   --brand-contrast: #ffffff;
   --brand-text: #2f5d3a;
-  --baseline-color: #8e24aa; /* the map's "Baseline set" outline (MapPage baselineColor) */
+  --baseline-color: #8e24aa;
+  --review-color: #5c7a99; /* "Under review" (pending validation): blue-grey, dashed on the map */ /* the map's "Baseline set" outline (MapPage baselineColor) */
   --brand-soft: #e6ece2;
   --leaf: #6a9a3a;
   --soil: #7b5b3e;
@@ -111,6 +112,7 @@
     --brand-contrast: #10210c;
     --brand-text: #9ccb82;
     --baseline-color: #d48cf0;
+    --review-color: #8fa9c4;
     --brand-soft: rgba(141, 191, 114, 0.12);
     --leaf: #9ccb82;
     --soil: #c8a885;
@@ -1336,6 +1338,7 @@ a:hover { text-decoration: underline; text-underline-offset: 2px; }
 }
 .map-legend .legend-ticks span.edge-left { transform: none; }
 .map-legend .legend-ticks span.edge-left::before { display: none; }
+.map-legend .legend-caption { width: 200px; color: var(--text-2); font-size: 11px; line-height: 14px; white-space: normal; margin-bottom: 4px; }
 
 /* Layer toggles + summary above the map. */
 .map-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
@@ -1518,6 +1521,15 @@ a:hover { text-decoration: underline; text-underline-offset: 2px; }
 .baseline-pill.set {
   border-color: var(--baseline-color); /* the map's baseline outline */
   color: var(--baseline-color);
+}
+.baseline-pill.borrowed {
+  border-color: var(--baseline-color);
+  border-style: dashed; /* borrowed from the neighbours, not the area's own */
+  color: var(--baseline-color);
+}
+.baseline-borrowed-note {
+  border-left: 2px dashed var(--baseline-color);
+  padding-left: 8px;
 }
 .baseline-chevron {
   flex: none;
@@ -1872,3 +1884,36 @@ a:hover { text-decoration: underline; text-underline-offset: 2px; }
 .history-when { grid-row: span 2; color: var(--text-2); font-size: 13px; font-variant-numeric: tabular-nums; }
 .history-change { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; color: var(--text-3); }
 .history-who { color: var(--text); font-size: 13.5px; }
+
+
+/* ---------- Outbreak validation (OutbreaksPage, OutbreakReviewPage) ---------- */
+.badge-review { background: color-mix(in srgb, var(--review-color) 16%, transparent); color: var(--review-color); border: 1px dashed var(--review-color); }
+.back-link { font-size: 14px; color: var(--text-muted); text-decoration: none; }
+.back-link:hover { color: var(--text-primary); text-decoration: underline; }
+.review-facts { display: grid; gap: 10px; margin-top: 12px; }
+.review-facts > div { display: grid; grid-template-columns: 200px 1fr; gap: 12px; align-items: baseline; }
+.review-facts .fact-label { color: var(--text-muted); font-size: 13px; }
+@media (max-width: 720px) { .review-facts > div { grid-template-columns: 1fr; gap: 2px; } }
+.review-decision { display: grid; gap: 8px; max-width: 720px; }
+.review-decision textarea { resize: vertical; min-height: 72px; font: inherit; }
+.review-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.review-grid { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 16px; }
+@media (max-width: 1100px) { .review-grid { grid-template-columns: 1fr; } }
+.review-map { height: 360px; }
+.review-note { padding: 8px 16px; }
+.review-subhead { margin: 16px 0 6px; font-size: 14px; }
+.review-timeline { margin: 0; padding-left: 18px; display: grid; gap: 4px; font-size: 14px; }
+.week-bars { display: flex; align-items: flex-end; gap: 4px; height: 120px; padding-top: 8px; }
+.week-bar { flex: 1; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 2px; }
+.week-bar-fill { width: 100%; background: var(--text-muted); opacity: 0.55; border-radius: 3px 3px 0 0; }
+.week-bar-fill.current { background: var(--danger-solid); opacity: 1; }
+.week-bar-fill.empty { background: repeating-linear-gradient(45deg, var(--border) 0 3px, transparent 3px 6px); opacity: 1; }
+.week-bar-label { font-size: 11px; color: var(--text-muted); }
+.evidence-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px; }
+.evidence-card { margin: 0; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; background: var(--surface, transparent); }
+.evidence-card.older { opacity: 0.7; }
+.evidence-card img, .evidence-noimg { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; background: var(--neutral-bg); }
+.evidence-noimg { display: grid; place-items: center; color: var(--text-muted); font-size: 13px; }
+.evidence-card figcaption { padding: 8px 10px; display: grid; gap: 2px; font-size: 13px; }
+.map-popup-level.review { background: color-mix(in srgb, var(--review-color) 18%, transparent); color: var(--review-color); border: 1px dashed var(--review-color); }
+.map-popup-link { font-size: 12px; margin-left: 4px; }

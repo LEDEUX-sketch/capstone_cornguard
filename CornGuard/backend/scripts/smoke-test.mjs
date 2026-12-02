@@ -193,7 +193,8 @@ const statFor = async (client) => {
 };
 let stat = await statFor(b.client);
 const statText = (s) => s && `${s.monitoringStatus}, score ${s.weightedScore}, farms ${s.distinctFarms}, ` +
-  `baseline ${s.baselineFarms}, moderate at ${s.moderateAt}, severe at ${s.severeAt}`;
+  `baseline ${s.baselineFarms}, moderate at ${s.moderateAt}, severe at ${s.severeAt}, ` +
+  `shown ${s.severityTier} (computed ${s.computedTier}, ${s.validation ?? "no review"})`;
 check("one farm's report -> mild", stat?.severityTier === "mild", statText(stat));
 const newProfile = async (letter) => {
   const f = await signIn(`farmer-${letter}-${run}@test.dev`, "signUp");
@@ -300,10 +301,10 @@ const backdated = async (client, localId, diseaseCode, week, barangay) => {
   const id = await shareScan(client, localId, 0.93, diseaseCode, true, Date.now() - (7 * week + 3.5) * DAY, barangay);
   await admin.mutation(api.admin.setRecordVerification, { recordId: id, status: "verified" });
 };
-const statIn = async (barangay) => {
+const statIn = async (barangay, diseaseCode = "northern_leaf_blight") => {
   await sleep(2500); // recompute runs as a scheduled mutation
   return (await b.client.query(api.barangayStats.getAllStats, {}))
-    .find((s) => s.barangay === barangay && s.diseaseCode === "northern_leaf_blight");
+    .find((s) => s.barangay === barangay && s.diseaseCode === diseaseCode);
 };
 
 // Where the disease is normally reported (2 farms a week), 3 farms this week are not unusual.
@@ -327,57 +328,100 @@ for (let week = 1; week <= 5; week++) {
 }
 for (const [f, n] of [[a, "a"], [b, "b"], [c, "c"]]) await shareScan(f.client, `b0-now-${n}`, 0.95, "northern_leaf_blight", true, Date.now(), SPIKE_BRGY);
 let spikeStat = await statIn(SPIKE_BRGY);
-check("baseline 0: 3 farms this week -> MODERATE", spikeStat?.monitoringStatus === "provisional" &&
-  spikeStat?.severityTier === "moderate" && spikeStat?.baselineFarms === 0 && spikeStat?.dataWeeks === 5, statText(spikeStat));
+// The level is calculated as before, but the maps only show what an admin has confirmed.
+check("baseline 0: 3 farms this week -> MODERATE, shown as Under review (not orange) until validated",
+  spikeStat?.monitoringStatus === "provisional" && spikeStat?.computedTier === "moderate" &&
+  spikeStat?.severityTier === "mild" && spikeStat?.validation === "pending" &&
+  spikeStat?.baselineFarms === 0 && spikeStat?.dataWeeks === 5, statText(spikeStat));
 const e = await newProfile("e");
 const f = await newProfile("f");
 for (const [x, n] of [[e, "e"], [f, "f"]]) await shareScan(x.client, `b0-now-${n}`, 0.95, "northern_leaf_blight", true, Date.now(), SPIKE_BRGY);
 spikeStat = await statIn(SPIKE_BRGY);
-check("baseline 0: 5 farms this week -> SEVERE", spikeStat?.severityTier === "severe" && spikeStat?.isActiveOutbreak, statText(spikeStat));
+check("baseline 0: 5 farms -> SEVERE, still not red and not an active outbreak before validation",
+  spikeStat?.computedTier === "severe" && spikeStat?.severityTier === "mild" && spikeStat?.validation === "pending" &&
+  spikeStat?.pendingLevel === "severe" && !spikeStat?.isActiveOutbreak, statText(spikeStat));
 
-// --- Automatic alerts: Moderate = awareness, Severe = potential-outbreak warning, no admin step --
-// Each goes out a minute after it is raised (diseases crossing the same level together share one alert).
+// --- Admin validation: detected rises wait as "pending"; nothing is sent until an admin decides ---
 const testOutbreakIds = [];
 const allAlerts = async () => (await admin.query(api.admin.listOutbreaks, {})).filter((o) => o.barangay.startsWith(TEST_BRGY));
-check("no alert while a barangay is collecting data, or at its usual level",
+check("nothing raised while a barangay is collecting data, or at its usual level",
   !(await allAlerts()).some((o) => o.barangay === TEST_BRGY || o.barangay === BUSY_BRGY));
-const alertsHere = async () => (await allAlerts())
-  .filter((o) => o.barangay === SPIKE_BRGY && o.diseaseCodes.includes("northern_leaf_blight"));
-let alerts = await alertsHere();
-testOutbreakIds.push(...alerts.map((o) => o.outbreakId));
-check("rising to moderate and to severe raised one alert each (automatic)",
-  alerts.length === 2 && alerts.some((o) => o.level === "moderate") && alerts.some((o) => o.level === "severe") &&
-  alerts.every((o) => o.source === "automatic"), alerts.map((o) => `${o.level}:${o.status}`).join(", "));
-const deadline = Date.now() + 90_000;
-while (Date.now() < deadline && alerts.some((o) => o.status !== "sent")) {
-  await sleep(5000);
-  alerts = await alertsHere();
-}
-check("both alerts are sent without an admin approving them",
-  alerts.length === 2 && alerts.every((o) => o.status === "sent" && o.recipientsNotified !== null && o.reviewedBy === null),
-  alerts.map((o) => `${o.level}:${o.status}, notified ${o.recipientsNotified}`).join("; "));
-await shareScan(h1.client, "b0-after-severe", 0.95, "northern_leaf_blight", true, Date.now(), SPIKE_BRGY);
-await sleep(2500);
-check("another report at the same level sends nothing new", (await alertsHere()).length === 2);
+const outbreaksHere = async (code = "northern_leaf_blight") => (await allAlerts())
+  .filter((o) => o.barangay === SPIKE_BRGY && o.diseaseCode === code);
+let blight = await outbreaksHere();
+testOutbreakIds.push(...blight.map((o) => o.outbreakId));
+check("rising to Moderate then Severe opened ONE pending review, upgraded to Severe (not two alerts)",
+  blight.length === 1 && blight[0].status === "pending" && blight[0].level === "severe" && blight[0].source === "automatic",
+  blight.map((o) => `${o.level}:${o.status}`).join(", "));
+const outbreakTitles = async () => (await admin.query(api.admin.recentNotifications, { limit: 200 }))
+  .filter((n) => (n.type === "outbreak_alert" || n.type === "disease_awareness") && n.title.includes(SPIKE_BRGY));
+check("no farmer was notified while pending", (await outbreakTitles()).length === 0 && blight[0]?.recipientsNotified === null);
+const pendingId = blight[0]?.outbreakId;
+
 await expectError("non-admin cannot list outbreaks", () => b.client.query(api.admin.listOutbreaks, {}));
 await expectError("non-admin cannot read admin lists", () => b.client.query(api.admin.listRecords, {}));
-if (alerts[0]) {
-  const { outbreakId } = alerts[0];
-  await expectError("non-admin cannot dismiss an alert", () => b.client.mutation(api.admin.dismissOutbreak, { outbreakId }));
-  await expectError("there is no approve step any more (no admin.approveOutbreak)",
-    () => admin.mutation(api.admin.approveOutbreak, { outbreakId }));
-  await admin.mutation(api.admin.dismissOutbreak, { outbreakId, note: "smoke test" });
-  const dismissed = (await alertsHere()).find((o) => o.outbreakId === outbreakId);
-  check("admin can mark an alert a false alarm", dismissed?.status === "dismissed" && dismissed?.reviewedBy !== null);
+if (pendingId) {
+  await expectError("non-admin cannot open the review", () => b.client.query(api.admin.outbreakReview, { outbreakId: pendingId }));
+  await expectError("non-admin cannot confirm an outbreak", () => b.client.mutation(api.admin.approveOutbreak, { outbreakId: pendingId }));
+  await expectError("non-admin cannot reject an outbreak",
+    () => b.client.mutation(api.admin.rejectOutbreak, { outbreakId: pendingId, reason: "not real at all" }));
+  const review = await admin.query(api.admin.outbreakReview, { outbreakId: pendingId });
+  check("review shows the trigger, current numbers, weekly history, evidence with photos, and no decision yet",
+    review.trigger?.farms === 5 && review.trigger?.farmers === 5 && review.current?.farms === 5 &&
+    review.weeks.length === 13 && review.evidence.filter((x) => x.inWindow && x.status === "verified").length === 5 &&
+    review.evidence.every((x) => typeof x.confidence === "number") && review.evidence.some((x) => x.imageUrl) &&
+    review.decision === null,
+    `trigger ${review.trigger?.farms}, weeks ${review.weeks.length}, evidence ${review.evidence.length}`);
+
+  // Confirm: the maps show the level, farmers are notified once, a second decision is refused.
+  await admin.mutation(api.admin.approveOutbreak, { outbreakId: pendingId, note: "smoke test: photos look right" });
+  const deadline = Date.now() + 30_000;
+  do { await sleep(2000); blight = await outbreaksHere(); } while (Date.now() < deadline && blight[0]?.announcedAt === null);
+  check("confirmed: status, reviewer, time and remarks recorded; farmers notified once",
+    blight[0]?.status === "confirmed" && blight[0]?.reviewedBy !== null && blight[0]?.reviewedAt !== null &&
+    blight[0]?.note === "smoke test: photos look right" && blight[0]?.announcedAt !== null && blight[0]?.recipientsNotified !== null,
+    `${blight[0]?.status}, notified ${blight[0]?.recipientsNotified}`);
+  spikeStat = await statIn(SPIKE_BRGY);
+  check("after confirmation the map shows SEVERE (red) as an active outbreak",
+    spikeStat?.severityTier === "severe" && spikeStat?.validation === "confirmed" && spikeStat?.isActiveOutbreak, statText(spikeStat));
+  const sent = await outbreakTitles();
+  check("each farmer alert sent is a confirmed one (test barangays may have no recipients)",
+    sent.length === (blight[0]?.recipientsNotified ?? 0) && sent.every((n) => n.title.startsWith("Confirmed outbreak")),
+    `${sent.length} sent: ${sent.map((n) => n.title).join(" | ") || "none"}`);
+  await expectError("a confirmed outbreak can't be decided again (no duplicate alert)",
+    () => admin.mutation(api.admin.approveOutbreak, { outbreakId: pendingId }));
+  await shareScan(h1.client, "b0-after-severe", 0.95, "northern_leaf_blight", true, Date.now(), SPIKE_BRGY);
+  await sleep(2500);
+  check("another report at a confirmed level opens nothing new", (await outbreaksHere()).length === 1);
 }
-await expectError("admins can no longer raise alerts by hand (no admin.raiseAlert)",
-  () => admin.mutation(api.admin.raiseAlert, {}));
+
+// Reject: a second disease in the same barangay rises to Moderate; the admin rejects it with a reason.
+for (const [x, n] of [[a, "a"], [b, "b"], [c, "c"]]) await shareScan(x.client, `b0-rust-${n}`, 0.95, "common_rust", true, Date.now(), SPIKE_BRGY);
+let rustStat = await statIn(SPIKE_BRGY, "common_rust");
+let rust = await outbreaksHere("common_rust");
+testOutbreakIds.push(...rust.map((o) => o.outbreakId));
+check("a second disease rising opens its own pending review", rust.length === 1 && rust[0].status === "pending" &&
+  rust[0].level === "moderate" && rustStat?.validation === "pending", rust.map((o) => `${o.level}:${o.status}`).join(", "));
+if (rust[0]) {
+  const rustId = rust[0].outbreakId;
+  await expectError("rejecting needs a reason", () => admin.mutation(api.admin.rejectOutbreak, { outbreakId: rustId, reason: "  " }));
+  await admin.mutation(api.admin.rejectOutbreak, { outbreakId: rustId, reason: "smoke test: photos show leaf scorch" });
+  rust = await outbreaksHere("common_rust");
+  rustStat = await statIn(SPIKE_BRGY, "common_rust");
+  check("rejected: reason and reviewer recorded, map stays at its usual level, nothing under review",
+    rust[0]?.status === "rejected" && rust[0]?.note === "smoke test: photos show leaf scorch" && rust[0]?.reviewedBy !== null &&
+    rustStat?.severityTier === "mild" && rustStat?.validation === null, statText(rustStat));
+  check("a rejected outbreak notifies nobody", rust[0]?.recipientsNotified === null &&
+    !(await admin.query(api.admin.recentNotifications, { limit: 200 })).some((n) => n.title.includes("Common Rust") && n.title.includes(SPIKE_BRGY)));
+  await expectError("a rejected outbreak can't be confirmed afterwards", () => admin.mutation(api.admin.approveOutbreak, { outbreakId: rustId }));
+}
+await expectError("admins can't raise alerts by hand (no admin.raiseAlert)", () => admin.mutation(api.admin.raiseAlert, {}));
 const st = await admin.query(api.admin.stats, {});
 const recs = await admin.query(api.admin.listRecords, { status: "unverified" });
 const usersList = await admin.query(api.admin.listUsers, {});
 check("admin stats + lists work", st.users >= 3 && recs.some((r) => r.recordId === noPhotoId) &&
-  usersList.some((u) => u.email === emailA) && typeof st.alertsSent === "number",
-  `users ${st.users}, scans ${st.scans}, alerts sent ${st.alertsSent}`);
+  usersList.some((u) => u.email === emailA) && typeof st.outbreaksPending === "number" && typeof st.outbreaksConfirmed === "number",
+  `users ${st.users}, scans ${st.scans}, pending ${st.outbreaksPending}, confirmed ${st.outbreaksConfirmed}`);
 
 const notifications = await admin.query(api.admin.recentNotifications, { limit: 10 });
 const reply = notifications.find((n) => n.type === "community_reply" && n.recipientUserId === viewerA.userId);

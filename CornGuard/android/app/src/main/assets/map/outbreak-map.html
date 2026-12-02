@@ -14,8 +14,8 @@
       * Two views, switched with the "Heat | Dots" chip top-left (remembered in localStorage cg.mapView):
         - Heat (default): each barangay is filled by this week's outbreak level on a FIXED scale
           (backend outbreakRules.heatIntensity; heatOf() is the fallback copy), Mild green, Moderate
-          yellow-brown from 0.5 (2x its usual), Severe red from 0.8 (3x). Barangays still collecting
-          data are hatched; a soft glow at each centroid keeps small barangays visible. Same look as
+          yellow from 0.5 (2x its usual), Severe red from 0.8 (3x), dark red far above. Barangays still
+          collecting data are hatched. Same look as
           the admin web: KEEP IN SYNC with admin-web/src/heatmap.ts (RAMP, HATCH, heatOf, HeatLayer).
         - Dots: one marker per verified disease report of the last 28 days (backend
           diagnosisRecords:mapReports): shape + letter = disease, colour = that barangay's level for
@@ -217,7 +217,12 @@
       dark: { mild: ['#7FBF63', '#0E1A09'], moderate: ['#D9AE45', '#1E1606'], severe: ['#EF6B5E', '#2A0E06'] }
     };
     const PAST_COLOR = '#696A5B';
-    const LEVEL_LABEL = { severe: 'Severe', moderate: 'Moderate', mild: 'Mild', past: 'Past (2–4 weeks)' };
+    // "Under review": the level went up but CornGuard admins haven't confirmed it yet (no alert sent).
+    // Blue-grey + dashed so it never reads as Moderate amber. KEEP IN SYNC with admin-web TIER_COLOR.review.
+    const REVIEW = { light: '#5C7A99', dark: '#8FA9C4' };
+    LEVEL.light.review = [REVIEW.light, '#FFFFFF'];
+    LEVEL.dark.review = [REVIEW.dark, '#0E1620'];
+    const LEVEL_LABEL = { severe: 'Severe', moderate: 'Moderate', mild: 'Mild', review: 'Under review', past: 'Past (2–4 weeks)' };
     const OUTLINE = { light: '#CFC5AE', dark: '#3D4536' };
     const BRAND = { light: '#2F5D3A', dark: '#8DBF72' };
     function theme() { return dark ? 'dark' : 'light'; }
@@ -230,16 +235,17 @@
       gray_leaf_spot: { shape: 'diamond', letter: 'G', name: 'Gray Leaf Spot' }
     };
     const UNKNOWN_DISEASE = { shape: 'circle', letter: '?', name: 'Disease' };
-    const MARKER_SIZE = { severe: 28, moderate: 24, mild: 20, past: 18 };
+    const MARKER_SIZE = { severe: 28, moderate: 24, review: 24, mild: 20, past: 18 };
     const DAY_MS = 24 * 60 * 60 * 1000;
 
     function areaKey(barangay, municipality) { return barangay + '||' + municipality; }
 
     // ---- Heat palette and rules: KEEP IN SYNC with admin-web/src/heatmap.ts ----
     // Fixed scale: Moderate starts at 0.5 (2x the usual level), Severe at 0.8 (3x). Never normalised.
+    // Green, turning yellow toward Moderate, then orange, red at Severe, darker red past Severe.
     const RAMP = {
-      light: [[0, '#d9edc8'], [0.25, '#6fae54'], [0.5, '#c9962b'], [0.8, '#c62828'], [1, '#8e1414']],
-      dark: [[0, '#34502a'], [0.25, '#6aa84f'], [0.5, '#d9ae45'], [0.8, '#ef6b5e'], [1, '#ffb3a8']]
+      light: [[0, '#6fae54'], [0.25, '#8bbf4a'], [0.5, '#f2c230'], [0.65, '#f08a24'], [0.8, '#d32f2f'], [1, '#7a0d0d']],
+      dark: [[0, '#5f9e48'], [0.25, '#86b947'], [0.5, '#e8bf3a'], [0.65, '#e8862c'], [0.8, '#e5483d'], [1, '#9b1b1b']]
     };
     const HATCH = { light: { line: '#a39a85', bg: '#f4efe2' }, dark: { line: '#7d7b6d', bg: '#1d2219' } };
     const HEAT_FILL_OPACITY = 0.78;
@@ -287,7 +293,8 @@
         if (diseaseFilter && s.diseaseCode !== diseaseFilter) return;
         const key = areaKey(s.barangay, s.municipality);
         const h = heatOf(s);
-        const st = areaState[key] || (areaState[key] = { heat: null, collecting: false });
+        const st = areaState[key] || (areaState[key] = { heat: null, collecting: false, review: false });
+        if (s.validation === 'pending' && s.severityTier === 'mild') st.review = true; // a confirmed level keeps its colour
         if (h === null) st.collecting = true;
         else if (h > 0 && (st.heat === null || h > st.heat)) st.heat = h;
       });
@@ -296,6 +303,7 @@
       const p = layer.feature.properties;
       const st = areaState[areaKey(p.barangay, p.municipality)];
       if (!st) return null;
+      if (st.review) return { review: true }; // no heat fill while an admin checks it
       if (st.heat !== null) return { heat: st.heat };
       return st.collecting ? { collecting: true } : null;
     }
@@ -312,7 +320,9 @@
     function computeTiers() {
       tierByAreaDisease = {};
       latestStats.forEach((s) => {
-        tierByAreaDisease[areaKey(s.barangay, s.municipality) + '||' + s.diseaseCode] = s.severityTier;
+        // Pending validation: 'review' (blue-grey) until an admin confirms; severityTier is already capped.
+        tierByAreaDisease[areaKey(s.barangay, s.municipality) + '||' + s.diseaseCode] =
+          s.validation === 'pending' && s.severityTier === 'mild' ? 'review' : s.severityTier;
       });
     }
     /** 'past' for reports 7-28 days old, otherwise its barangay + disease level (Mild if none yet). */
@@ -548,7 +558,12 @@
       const onTiles = map.hasLayer(streetLayer);
       const st = currentView === 'heat' ? stateOf(layer) : null;
       let style;
-      if (st && st.heat !== undefined) {
+      if (st && st.review) {
+        // Under review: neutral blue-grey with a dashed outline in place of the heat colour, so a
+        // high Mild never reads as Moderate amber while an admin checks it.
+        const c = satellite ? '#B9D3EE' : REVIEW[theme()];
+        style = { fill: true, fillColor: c, fillOpacity: 0.45, color: c, opacity: 1, weight: 2.5, dashArray: '6 4' };
+      } else if (st && st.heat !== undefined) {
         const fill = rampColor(st.heat);
         style = { fill: true, fillColor: fill, fillOpacity: HEAT_FILL_OPACITY, color: strokeFor(fill), opacity: 1, weight: 1, dashArray: null };
       } else if (st && st.collecting) {
@@ -606,24 +621,11 @@
     };
 
     // ---- Disease report markers ----
-    // ---- Heat layer: hatching for "collecting" barangays + centroid glow (custom canvas) ----
+    // ---- Heat layer: hatching for "collecting" barangays (custom canvas, under the polygons) ----
     // KEEP IN SYNC with HeatLayer in admin-web/src/heatmap.ts.
-    // Glows are drawn opaque in ascending heat order on an offscreen canvas (so where they overlap
-    // the hotter one wins — a maximum, never a sum), then blurred onto the map in one pass.
-    // Radii from the design (px with the whole province ~600px wide, i.e. zoom 10); they grow
-    // half as fast as the map so the glow stays a hint around the barangay, not a new area.
-    const GLOW_RADIUS = { severe: 44, moderate: 34, mild: 24 };
-    const GLOW_REFERENCE_ZOOM = 10;
-    const GLOW_BLUR = 9;
-    const GLOW_ALPHA = 0.4;
-    function glowRadius(heat) {
-      const base = heat >= 0.8 ? GLOW_RADIUS.severe : heat >= 0.5 ? GLOW_RADIUS.moderate : GLOW_RADIUS.mild;
-      return base * Math.min(1.6, Math.pow(2, (map.getZoom() - GLOW_REFERENCE_ZOOM) / 2));
-    }
     const HeatLayer = L.Layer.extend({
       onAdd: function (m) {
         this._canvas = L.DomUtil.create('canvas', 'cg-heat');
-        this._glow = document.createElement('canvas');
         m.getPane('heatPane').appendChild(this._canvas);
         m.on('moveend zoomend resize viewreset', this._reset, this);
         m.on('zoomstart', this._hide, this);
@@ -642,7 +644,7 @@
         const ratio = window.devicePixelRatio || 1;
         const w = Math.round(size.x * ratio), h = Math.round(size.y * ratio);
         if (this._canvas.width !== w || this._canvas.height !== h) {
-          [this._canvas, this._glow].forEach((c) => { c.width = w; c.height = h; });
+          this._canvas.width = w; this._canvas.height = h;
           this._canvas.style.width = size.x + 'px';
           this._canvas.style.height = size.y + 'px';
         }
@@ -657,13 +659,13 @@
         ctx.clearRect(0, 0, this._canvas.width, this._canvas.height);
         if (!geoJsonLayer) return;
         const viewBounds = m.getBounds().pad(0.2);
-        const hot = [];
         const hatch = HATCH[theme()];
         let pattern = null;
         barangayLayers.forEach((layer) => {
           const st = stateOf(layer);
           if (!st || !viewBounds.intersects(layer.getBounds())) return;
-          if (st.heat !== undefined) { hot.push({ layer: layer, heat: st.heat }); return; }
+          if (st.review) return; // drawn by the polygon style (blue-grey, dashed)
+          if (st.heat !== undefined) return; // filled by the polygon style
           // Collecting: diagonal hatch inside the polygon.
           if (!pattern) pattern = ctx.createPattern(hatchTile(hatch, ratio), 'repeat');
           ctx.save();
@@ -678,24 +680,6 @@
           ctx.fill('evenodd');
           ctx.restore();
         });
-        if (hot.length === 0) return;
-        hot.sort((a, b) => a.heat - b.heat);
-        const g = this._glow.getContext('2d');
-        g.setTransform(ratio, 0, 0, ratio, 0, 0);
-        g.clearRect(0, 0, this._glow.width, this._glow.height);
-        hot.forEach((h) => {
-          const c = m.latLngToContainerPoint(centroidOf(h.layer));
-          g.beginPath();
-          g.arc(c.x, c.y, glowRadius(h.heat), 0, Math.PI * 2);
-          g.fillStyle = rampColor(h.heat);
-          g.fill();
-        });
-        ctx.save();
-        ctx.setTransform(1, 0, 0, 1, 0, 0);
-        ctx.globalAlpha = GLOW_ALPHA;
-        ctx.filter = 'blur(' + Math.round(GLOW_BLUR * ratio) + 'px)';
-        ctx.drawImage(this._glow, 0, 0);
-        ctx.restore();
       }
     });
     function hatchTile(hatch, ratio) {
@@ -728,12 +712,6 @@
         ctx.closePath();
       });
     }
-    function centroidOf(layer) {
-      if (!layer._cgCenter) {
-        try { layer._cgCenter = layer.getCenter(); } catch (e) { layer._cgCenter = layer.getBounds().getCenter(); }
-      }
-      return layer._cgCenter;
-    }
     const heatLayer = new HeatLayer();
     if (currentView === 'heat') heatLayer.addTo(map);
 
@@ -744,7 +722,9 @@
       const [bg, fg] = sev === 'past' ? [PAST_COLOR, '#FFFFFF'] : (LEVEL[theme()][sev] || LEVEL[theme()].mild);
       const level = sev === 'past'
         ? 'Reported ' + when + ', no longer counted'
-        : `${escapeHtml(r.barangay)}'s ${escapeHtml(d.name)} level this week · reported ${when}`;
+        : sev === 'review'
+          ? `More ${escapeHtml(d.name)} reports than usual in ${escapeHtml(r.barangay)}; CornGuard is checking them · reported ${when}`
+          : `${escapeHtml(r.barangay)}'s ${escapeHtml(d.name)} level this week · reported ${when}`;
       // Reporter's profile name (shared with their consent; never email/phone).
       const by = r.mine ? 'Reported by you' : r.reporterName ? 'Reported by ' + escapeHtml(r.reporterName) : 'Reported by a farmer';
       return `<div style="min-width:190px">
@@ -767,7 +747,7 @@
         const sev = severityOf(r);
         L.marker([r.latitude, r.longitude], {
           icon: markerIcon(r.diseaseCode, sev, offsets[i]),
-          zIndexOffset: sev === 'past' ? -1000 : sev === 'severe' ? 2000 : sev === 'moderate' ? 1000 : 0,
+          zIndexOffset: sev === 'past' ? -1000 : sev === 'severe' ? 2000 : sev === 'moderate' || sev === 'review' ? 1000 : 0,
           keyboard: false
         }).bindPopup(() => reportPopupHtml(r, sev)).addTo(reportLayer);
       });
@@ -829,9 +809,10 @@
             <span style="left:50%">Moderate<br>2×</span>
             <span style="left:80%">Severe<br>3×</span>
           </div>
+          <div class="legend-row"><span class="swatch" style="box-sizing:border-box;border:2px dashed ${REVIEW[theme()]};background:${REVIEW[theme()]}38"></span>Under review (being checked)</div>
           <div class="legend-row"><span class="swatch swatch-hatch" style="border:1px dashed ${hatch.line};background:repeating-linear-gradient(135deg, ${hatch.line} 0 1px, ${hatch.bg} 1px 5px)"></span>Not enough data yet</div>
           ${farmRow}
-          <div class="legend-note">Colour = the whole barangay compared with its usual level. Tap Dots to see each report.</div>
+          <div class="legend-note">Colour = the whole barangay compared with its usual level. It deepens as more farms report, to dark red far above Severe. Tap Dots to see each report.</div>
         </div>`;
         return;
       }
@@ -841,6 +822,7 @@
           <h4>Outbreak level · last 7 days</h4>
           <div class="legend-row"><span class="swatch">${dot('severe')}</span>Severe (3× its usual)</div>
           <div class="legend-row"><span class="swatch">${dot('moderate')}</span>Moderate (2× its usual)</div>
+          <div class="legend-row"><span class="swatch">${dot('review')}</span>Under review (being checked)</div>
           <div class="legend-row"><span class="swatch">${dot('mild')}</span>Mild</div>
           <div class="legend-row"><span class="swatch">${dot('past')}</span>Reported 2–4 weeks ago</div>
           <div class="legend-section">Disease</div>

@@ -152,6 +152,7 @@
     <string name="map_level_mild">Mild</string>
     <string name="map_level_moderate">Moderate</string>
     <string name="map_level_severe">Severe</string>
+    <string name="map_level_review">Under review</string>
     <string name="map_level_badge_a11y">Outbreak level: %1$s</string>
     <plurals name="map_farms">
         <item quantity="one">%d farm</item>
@@ -159,6 +160,7 @@
     </plurals>
     <string name="map_explain_severe">Potential outbreak · Severe: %1$s reported %2$s in the last 7 days.</string>
     <string name="map_explain_moderate">Disease awareness · Moderate: %1$s reported %2$s in the last 7 days.</string>
+    <string name="map_explain_review">Under review: %1$s reported %2$s in the last 7 days, more than usual. CornGuard is checking these reports and will alert you if an outbreak is confirmed.</string>
     <string name="map_explain_mild">%1$s reported %2$s in the last 7 days.</string>
     <string name="map_explain_usual">Usual for this barangay: %1$s farms a week.</string>
     <string name="map_explain_collecting">Not enough data yet: CornGuard is still learning what is normal here (%1$d of %2$d weeks, %3$d of %4$d earlier scans). %5$s reported %6$s this week.</string>

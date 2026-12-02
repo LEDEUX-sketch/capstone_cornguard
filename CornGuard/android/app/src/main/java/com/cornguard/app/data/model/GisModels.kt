@@ -35,6 +35,13 @@ data class BarangayStat(
     val diseaseCode: String,
     /** "mild", "moderate" or "severe" (always "mild" while [monitoringStatus] is "collecting"). */
     val severityTier: String,
+    /** The level as calculated, before admin validation (equals [severityTier] once confirmed). */
+    val computedTier: String = severityTier,
+    /**
+     * "pending" = the level went up and is waiting for an admin to confirm it ("Under review" on the
+     * map; [severityTier] stays at the last confirmed level meanwhile), "confirmed", or null.
+     */
+    val validation: String? = null,
     val weightedScore: Double,
     val distinctFarms: Int,
     val rawReportCount: Int,

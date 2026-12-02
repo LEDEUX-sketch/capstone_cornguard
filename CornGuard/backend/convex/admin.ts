@@ -1,14 +1,17 @@
 import { ConvexError, v } from "convex/values";
 import { Doc, Id } from "./_generated/dataModel";
 import { QueryCtx, internalMutation, mutation, query } from "./_generated/server";
-import { HEALTHY, scheduleRecompute } from "./barangayStats";
+import { HEALTHY, areaHistory, scheduleRecompute } from "./barangayStats";
+import { internal } from "./_generated/api";
+import { DISEASE_LABEL, validationIndex } from "./outbreakAlerts";
+import { OUTBREAK_RULES, WEEK_MS } from "./lib/outbreakRules";
 import { logVerification } from "./lib/verificationLog";
 import { aggregateWeekly, weekStarts, type WeeklyInput } from "./lib/weeklyReports";
 import { recentDiseaseReports, stageOf } from "./diagnosisRecords";
 import { requireAdmin } from "./lib/access";
 import { isDataPoorCluster } from "./lib/outbreakRules";
 import { resolveOpenReports } from "./reports";
-import { moderationStatus, reportTargetType, verificationStatus } from "./schema";
+import { moderationStatus, outbreakStatus, reportTargetType, verificationStatus } from "./schema";
 
 const reviewStatus = v.union(v.literal("verified"), v.literal("rejected"));
 
@@ -258,11 +261,12 @@ export const stats = query({
       ctx.db.query("users").collect(),
       ctx.db.query("diagnosisRecords").collect(),
       ctx.db.query("communityPosts").collect(),
-      ctx.db.query("outbreaks").withIndex("by_status", (q) => q.eq("status", "sent")).collect(),
+      ctx.db.query("outbreaks").collect(),
       ctx.db.query("barangayDiseaseStats").collect(),
       ctx.db.query("reports").withIndex("by_status", (q) => q.eq("status", "open")).collect(),
     ]);
     const count = <T,>(xs: T[], f: (x: T) => boolean) => xs.filter(f).length;
+    const shown = await validationIndex(ctx);
     return {
       users: users.length,
       admins: count(users, (u) => u.role === "admin"),
@@ -273,9 +277,14 @@ export const stats = query({
       scansRejected: count(records, (r) => r.verificationStatus === "rejected"),
       posts: posts.length,
       postsUnverified: count(posts, (p) => p.verificationStatus === "unverified" && p.moderationStatus === "visible"),
-      // Automatic alerts sent in the last 14 days (informational: nothing waits for an admin).
-      alertsSent: count(outbreaks, (o) => o.declaredAt >= Date.now() - 14 * 24 * 60 * 60 * 1000),
-      severeAreas: count(sev, (s) => s.severityTier === "severe" && s.rawReportCount > 0),
+      // Potential outbreaks waiting for an admin to confirm or reject them (nothing is sent until then).
+      outbreaksPending: count(outbreaks, (o) => o.status === "pending" && o.source === "automatic"),
+      // Confirmed (and announced) in the last 14 days.
+      outbreaksConfirmed: count(outbreaks, (o) => o.status === "confirmed" && o.source === "automatic" &&
+        (o.confirmedAt ?? 0) >= Date.now() - 14 * 24 * 60 * 60 * 1000),
+      // Confirmed Severe only (a Severe level waiting for validation is counted in outbreaksPending).
+      severeAreas: count(sev, (s) => s.rawReportCount > 0 &&
+        shown(s.barangay, s.municipality, s.diseaseCode, s.severityTier).tier === "severe"),
       // Clusters in areas with no baseline (not even borrowed): no alert was sent, an admin should look.
       dataPoorClusters: count(sev, isClusterRow),
       // Distinct reported items awaiting review, not individual reports.
@@ -388,61 +397,179 @@ export const listUsers = query({
   },
 });
 
-/** Automatic alert log (newest first), with the current severity numbers for each disease. */
+/** Outbreak list for the admin site: pending ones first (oldest first), then the rest, newest first. */
 export const listOutbreaks = query({
-  args: {
-    status: v.optional(v.union(
-      v.literal("scheduled"), v.literal("sent"), v.literal("dismissed"), v.literal("pending"), v.literal("approved"),
-    )),
-  },
+  args: { status: v.optional(outbreakStatus) },
   handler: async (ctx, { status }) => {
     await requireAdmin(ctx);
     const rows = status
       ? await ctx.db.query("outbreaks").withIndex("by_status", (q) => q.eq("status", status)).order("desc").take(200)
       : await ctx.db.query("outbreaks").order("desc").take(200);
-    return await Promise.all(rows.map(async (o) => {
-      const severity = [];
-      for (const code of o.diseaseCodes) {
-        const s = await ctx.db.query("barangayDiseaseStats").withIndex("by_area_disease", (q) =>
-          q.eq("barangay", o.barangay).eq("municipality", o.municipality).eq("diseaseCode", code)).unique();
-        // A row left with no reports in the window (all deleted or rejected) has no level, not "mild".
-        severity.push({ diseaseCode: code, tier: s && s.rawReportCount > 0 ? s.severityTier : null, farms: s?.distinctFarms ?? 0,
-          reports: s?.rawReportCount ?? 0, score: s?.weightedScore ?? 0,
-          baselineFarms: s?.baselineFarms ?? null, lastWeekFarms: s?.lastWeekFarms ?? null,
-          monitoringStatus: s?.monitoringStatus ?? null, severeAt: s?.severeAt ?? null });
-      }
+    const out = await Promise.all(rows.map(async (o) => {
+      const s = await ctx.db.query("barangayDiseaseStats").withIndex("by_area_disease", (q) =>
+        q.eq("barangay", o.barangay).eq("municipality", o.municipality).eq("diseaseCode", o.diseaseCode)).unique();
       const reviewer = o.reviewedBy ? await ctx.db.get(o.reviewedBy) : null;
       return {
-        outbreakId: o._id, barangay: o.barangay, municipality: o.municipality, diseaseCodes: o.diseaseCodes,
-        level: o.level ?? "severe",
-        // Old admin-approved rows read as sent; leftover "pending" ones never went out.
-        status: o.status === "approved" ? "sent" : o.status,
-        source: o.source, declaredAt: o.declaredAt, message: o.message ?? null,
+        outbreakId: o._id, barangay: o.barangay, municipality: o.municipality, diseaseCode: o.diseaseCode,
+        level: o.level, status: o.status, source: o.source, declaredAt: o.declaredAt, message: o.message ?? null,
         reviewedBy: reviewer ? nameOf(reviewer) : null, reviewedAt: o.reviewedAt ?? null, note: o.note ?? null,
+        confirmedAt: o.confirmedAt ?? null, announcedAt: o.announcedAt ?? null,
         recipientsNotified: o.recipientsNotified ?? null,
-        trigger: o.trigger ?? null,
-        severity,
+        trigger: o.trigger?.[0] ?? null,
+        // Current numbers (they keep rolling after detection). No level if no reports are left.
+        current: s && s.rawReportCount > 0
+          ? { tier: s.severityTier, farms: s.distinctFarms, farmers: s.distinctFarmers ?? null, reports: s.rawReportCount }
+          : null,
       };
     }));
+    return out.sort((x, y) =>
+      (x.status === "pending" ? 0 : 1) - (y.status === "pending" ? 0 : 1) ||
+      (x.status === "pending" ? x.declaredAt - y.declaredAt : y.declaredAt - x.declaredAt));
   },
 });
 
 const outbreakId = v.string();
 
+async function getOutbreak(ctx: QueryCtx, raw: string) {
+  const id = ctx.db.normalizeId("outbreaks", raw);
+  const o = id ? await ctx.db.get(id) : null;
+  if (!id || !o) throw new ConvexError("Outbreak not found.");
+  return { id, o };
+}
+
 /**
- * Mark an alert as a false alarm. If it is still "scheduled" (the first minute) it is cancelled and
- * nobody is notified; if it was already sent, this records the review (farmers are not messaged
- * again). Either way the cooldown keeps the same level from re-alerting for 14 days.
+ * Everything an admin needs to decide whether a potential outbreak is real: why it was flagged, the
+ * scans behind it (photos, AI confidence, who verified them, farm, farmer, place, time), the area's
+ * weekly history, earlier outbreaks there and a timeline. Admin only.
  */
-export const dismissOutbreak = mutation({
+export const outbreakReview = query({
+  args: { outbreakId },
+  handler: async (ctx, args) => {
+    await requireAdmin(ctx);
+    const { id, o } = await getOutbreak(ctx, args.outbreakId);
+    const { barangay, municipality, diseaseCode } = o;
+    const now = Date.now();
+    const windowStart = now - OUTBREAK_RULES.windowDays * 24 * 60 * 60 * 1000;
+    const stats = await ctx.db.query("barangayDiseaseStats").withIndex("by_area_disease", (q) =>
+      q.eq("barangay", barangay).eq("municipality", municipality).eq("diseaseCode", diseaseCode)).unique();
+
+    const suspended = new Map<Id<"users">, boolean>();
+    const isSuspended = async (userId: Id<"users">) => {
+      if (!suspended.has(userId)) suspended.set(userId, (await ctx.db.get(userId))?.accountStatus === "suspended");
+      return suspended.get(userId)!;
+    };
+    const history = await areaHistory(ctx, { barangay, municipality, diseaseCode, windowStart, isSuspended });
+
+    // Evidence: every shared scan of this disease here in the last 28 days, verified or not, so the
+    // admin also sees what was left out. Seeded baseline history is not evidence.
+    const since = now - 28 * 24 * 60 * 60 * 1000;
+    const scans = (await ctx.db.query("diagnosisRecords")
+      .withIndex("by_area_disease_status_time", (q) => q.eq("barangay", barangay).eq("municipality", municipality)
+        .eq("diseaseCode", diseaseCode))
+      .collect())
+      .filter((r) => r.capturedAt >= since && !r.localId.startsWith("seedbase-"))
+      .sort((a, b) => b.capturedAt - a.capturedAt);
+    const people = new Map<Id<"users">, Doc<"users"> | null>();
+    const person = async (uid: Id<"users">) => {
+      if (!people.has(uid)) people.set(uid, await ctx.db.get(uid));
+      return people.get(uid)!;
+    };
+    const evidence = await Promise.all(scans.map(async (r) => {
+      const [farmer, farm] = await Promise.all([person(r.userId), r.farmId ? ctx.db.get(r.farmId) : null]);
+      const verifier = r.verifiedBy ? await person(r.verifiedBy) : null;
+      return {
+        recordId: r._id, capturedAt: r.capturedAt, confidence: r.confidence, modelVersion: r.modelVersion,
+        status: r.verificationStatus, inWindow: r.capturedAt >= windowStart,
+        verifiedBy: r.verificationStatus === "verified" ? (verifier ? nameOf(verifier) : "Automatic (confident scan with photo)") : null,
+        imageUrl: r.imageId ? await ctx.storage.getUrl(r.imageId) : null,
+        farmerName: nameOf(farmer), farmerId: r.userId, farmerSuspended: farmer?.accountStatus === "suspended",
+        farmName: farm?.name ?? null,
+        latitude: r.latitude ?? null, longitude: r.longitude ?? null,
+      };
+    }));
+
+    const past = (await ctx.db.query("outbreaks").withIndex("by_area_status", (q) =>
+      q.eq("barangay", barangay).eq("municipality", municipality)).collect())
+      .filter((p) => p._id !== id && p.source === "automatic")
+      .sort((a, b) => b.declaredAt - a.declaredAt)
+      .map((p) => ({
+        outbreakId: p._id, diseaseCode: p.diseaseCode, level: p.level, status: p.status,
+        declaredAt: p.declaredAt, reviewedAt: p.reviewedAt ?? null, note: p.note ?? null,
+      }));
+    const reviewer = o.reviewedBy ? await ctx.db.get(o.reviewedBy) : null;
+    return {
+      outbreakId: id, barangay, municipality, diseaseCode, disease: DISEASE_LABEL[diseaseCode] ?? diseaseCode,
+      level: o.level, status: o.status, declaredAt: o.declaredAt,
+      trigger: o.trigger?.[0] ?? null,
+      current: stats ? {
+        tier: stats.severityTier, farms: stats.distinctFarms, farmers: stats.distinctFarmers ?? null,
+        reports: stats.rawReportCount, score: stats.weightedScore, baselineFarms: stats.baselineFarms ?? null,
+        moderateAt: stats.moderateAt ?? null, severeAt: stats.severeAt ?? null,
+        monitoringStatus: stats.monitoringStatus ?? "collecting", baselineSource: stats.baselineSource ?? "own",
+        dataWeeks: stats.dataWeeks ?? 0, neighbourAreas: stats.neighbourAreas ?? null,
+      } : null,
+      // Oldest first: farms per week for the baseline weeks, then the current 7 days.
+      weeks: [
+        ...history.baselineWeeks.map((w, i) => ({ start: windowStart - (i + 1) * WEEK_MS, farms: w.farms, hasData: w.hasData }))
+          .reverse(),
+        { start: windowStart, farms: stats?.distinctFarms ?? 0, hasData: true },
+      ],
+      evidence,
+      past,
+      decision: o.status === "pending" ? null : {
+        reviewedBy: reviewer ? nameOf(reviewer) : null, reviewedAt: o.reviewedAt ?? null, note: o.note ?? null,
+        confirmedAt: o.confirmedAt ?? null, announcedAt: o.announcedAt ?? null,
+        recipientsNotified: o.recipientsNotified ?? null, farmsAtReview: o.farmsAtReview ?? null,
+      },
+    };
+  },
+});
+
+async function decide(ctx: QueryCtx, raw: string) {
+  const { id, o } = await getOutbreak(ctx, raw);
+  if (o.status !== "pending") {
+    throw new ConvexError(o.status === "expired"
+      ? "This review expired: the level dropped back before it was decided."
+      : "This outbreak was already reviewed.");
+  }
+  const stats = await ctx.db.query("barangayDiseaseStats").withIndex("by_area_disease", (q) =>
+    q.eq("barangay", o.barangay).eq("municipality", o.municipality).eq("diseaseCode", o.diseaseCode)).unique();
+  return { id, o, farms: stats?.distinctFarms ?? o.trigger?.[0]?.farms ?? 0 };
+}
+
+/**
+ * Confirms a potential outbreak: the maps show its level and the farmers in and around the barangay
+ * are notified, once (outbreakAlerts.sendOutbreak). Records who, when and optional remarks.
+ */
+export const approveOutbreak = mutation({
   args: { outbreakId, note: v.optional(v.string()) },
-  handler: async (ctx, { outbreakId, note }) => {
+  handler: async (ctx, args) => {
     const admin = await requireAdmin(ctx);
-    const id = ctx.db.normalizeId("outbreaks", outbreakId);
-    const o = id ? await ctx.db.get(id) : null;
-    if (!id || !o) throw new ConvexError("Outbreak not found.");
-    if (o.status === "dismissed") throw new ConvexError("This alert was already dismissed.");
-    await ctx.db.patch(id, { status: "dismissed", reviewedBy: admin._id, reviewedAt: Date.now(), note });
+    const { id, farms } = await decide(ctx, args.outbreakId);
+    const now = Date.now();
+    await ctx.db.patch(id, {
+      status: "confirmed", confirmedAt: now, reviewedBy: admin._id, reviewedAt: now, farmsAtReview: farms,
+      note: args.note?.trim() || undefined,
+    });
+    await ctx.scheduler.runAfter(0, internal.outbreakAlerts.sendOutbreak, { outbreakId: id });
+  },
+});
+
+/**
+ * Rejects a potential outbreak (e.g. misidentified photos, one field's problem): nothing is sent and
+ * the maps keep the area at its usual level. A reason is required for the audit trail. The same level
+ * isn't raised again for 14 days unless more farms report (lib/outbreakValidation.heldByRejection).
+ */
+export const rejectOutbreak = mutation({
+  args: { outbreakId, reason: v.string() },
+  handler: async (ctx, args) => {
+    const admin = await requireAdmin(ctx);
+    const reason = args.reason.trim();
+    if (reason.length < 5) throw new ConvexError("Give a reason for rejecting (at least 5 characters).");
+    const { id, farms } = await decide(ctx, args.outbreakId);
+    await ctx.db.patch(id, {
+      status: "rejected", reviewedBy: admin._id, reviewedAt: Date.now(), farmsAtReview: farms, note: reason,
+    });
   },
 });
 

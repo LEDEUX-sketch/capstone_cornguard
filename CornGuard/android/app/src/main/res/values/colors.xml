@@ -62,6 +62,9 @@
     <color name="level_moderate_text">#1E1606</color>
     <color name="level_severe_bg">#C62828</color>
     <color name="level_severe_text">#FFFFFF</color>
+    <!-- Under review (rise awaiting admin validation). KEEP IN SYNC with outbreak-map.html REVIEW. -->
+    <color name="level_review_bg">#5C7A99</color>
+    <color name="level_review_text">#FFFFFF</color>
     <color name="level_collecting_bg">#F4EFE2</color>
     <color name="level_collecting_text">#4B5446</color>
 
