@@ -47,6 +47,17 @@ function pointIn(barangay, municipality) {
   return { latitude: y, longitude: x };
 }
 
+/** New accounts get an email code (emailOtp.ts). On dev (AUTH_DEV_CODES=1) codes for test domains
+ *  are stored instead of emailed: read the newest one and finish verification. */
+async function finishVerification(anon, email, result) {
+  if (result?.tokens) return result;
+  const out = execSync(`npx convex run devAccounts:latestAuthCode "${JSON.stringify({ email }).replace(/"/g, '\\"')}"`,
+    { cwd: new URL("..", import.meta.url), encoding: "utf8" });
+  const code = JSON.parse(out.trim().split(/\r?\n/).pop());
+  if (!code) throw new Error(`No dev code for ${email}: set AUTH_DEV_CODES=1 on the dev deployment.`);
+  return await anon.action(api.auth.signIn, { provider: "password", params: { email, code, flow: "email-verification" } });
+}
+
 async function session(n) {
   const anon = new ConvexHttpClient(url);
   const params = { email: emailOf(n), password: PASSWORD };
@@ -56,6 +67,7 @@ async function session(n) {
   } catch {
     result = await anon.action(api.auth.signIn, { provider: "password", params: { ...params, flow: "signUp" } });
   }
+  result = await finishVerification(anon, params.email, result);
   const client = new ConvexHttpClient(url);
   client.setAuth(result.tokens.token);
   const viewer = await client.query(api.users.viewer, {});

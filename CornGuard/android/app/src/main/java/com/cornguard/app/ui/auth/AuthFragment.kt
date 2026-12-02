@@ -42,6 +42,10 @@ class AuthFragment : Fragment() {
         super.onViewCreated(view, savedInstanceState)
 
         binding.authToggleModeButton.setOnClickListener {
+            if (viewModel.uiState.value.codeSentTo != null) {
+                viewModel.resendCode()
+                return@setOnClickListener
+            }
             val newMode = if (viewModel.uiState.value.mode == AuthMode.SIGN_IN) AuthMode.REGISTER else AuthMode.SIGN_IN
             viewModel.setMode(newMode)
         }
@@ -59,10 +63,19 @@ class AuthFragment : Fragment() {
         }
 
         binding.authSkipButton.setOnClickListener {
-            findNavController().popBackStack()
+            if (viewModel.uiState.value.codeSentTo != null) {
+                binding.codeInput.text = null
+                viewModel.cancelCode()
+            } else {
+                findNavController().popBackStack()
+            }
         }
 
         binding.authSubmitButton.setOnClickListener {
+            if (viewModel.uiState.value.codeSentTo != null) {
+                viewModel.verifyCode(binding.codeInput.text.toString())
+                return@setOnClickListener
+            }
             when (viewModel.uiState.value.mode) {
                 AuthMode.SIGN_IN -> viewModel.signIn(
                     binding.emailInput.text.toString().trim(),
@@ -112,6 +125,53 @@ class AuthFragment : Fragment() {
     }
 
     private fun render(state: AuthUiState) {
+        val awaitingCode = state.codeSentTo != null
+        binding.codeInput.visibility = if (awaitingCode) View.VISIBLE else View.GONE
+        binding.codeNote.visibility = if (awaitingCode) View.VISIBLE else View.GONE
+        binding.emailInput.visibility = if (awaitingCode) View.GONE else View.VISIBLE
+        binding.passwordFrame.visibility = if (awaitingCode) View.GONE else View.VISIBLE
+        if (awaitingCode) renderCodeStep(state) else renderForm(state)
+
+        binding.authProgress.visibility = if (state.isLoading) View.VISIBLE else View.GONE
+        binding.authSubmitButton.isEnabled = !state.isLoading
+
+        if (state.errorMessage != null) {
+            binding.authError.visibility = View.VISIBLE
+            binding.authError.text = when (state.errorMessage) {
+                AuthViewModel.MISSING_FIELDS -> getString(R.string.auth_error_missing_fields)
+                AuthViewModel.BAD_CODE -> getString(R.string.auth_error_bad_code)
+                else -> state.errorMessage
+            }
+        } else {
+            binding.authError.visibility = View.GONE
+        }
+
+        if (state.completed) {
+            findNavController().popBackStack()
+        }
+    }
+
+    /** "Check your email": code field, Verify, Send a new code (after 60 s), Use a different email. */
+    private fun renderCodeStep(state: AuthUiState) {
+        binding.authTitle.setText(R.string.auth_title_code)
+        binding.authSubtitle.text = getString(R.string.auth_code_sent, state.codeSentTo)
+        binding.codeNote.setText(if (state.codeResent) R.string.auth_code_resent else R.string.auth_code_note)
+        binding.authSubmitButton.setText(R.string.auth_verify_action)
+        binding.authToggleModeButton.text = if (state.resendSeconds > 0) {
+            getString(R.string.auth_resend_wait, state.resendSeconds)
+        } else {
+            getString(R.string.auth_resend_action)
+        }
+        binding.authToggleModeButton.isEnabled = state.resendSeconds == 0 && !state.isLoading
+        binding.authSkipButton.setText(R.string.auth_use_other_email)
+        listOf(binding.displayNameInput, binding.barangayInput, binding.municipalityInput, binding.provinceInput)
+            .forEach { it.visibility = View.GONE }
+    }
+
+    private fun renderForm(state: AuthUiState) {
+        binding.authSubtitle.setText(R.string.auth_subtitle)
+        binding.authSkipButton.setText(R.string.auth_skip_action)
+        binding.authToggleModeButton.isEnabled = true
         val isRegister = state.mode == AuthMode.REGISTER
         binding.authTitle.setText(if (isRegister) R.string.auth_title_register else R.string.auth_title_signin)
         binding.authSubmitButton.setText(if (isRegister) R.string.auth_register_action else R.string.auth_signin_action)
@@ -124,24 +184,6 @@ class AuthFragment : Fragment() {
         binding.barangayInput.visibility = registerFieldsVisibility
         binding.municipalityInput.visibility = registerFieldsVisibility
         binding.provinceInput.visibility = registerFieldsVisibility
-
-        binding.authProgress.visibility = if (state.isLoading) View.VISIBLE else View.GONE
-        binding.authSubmitButton.isEnabled = !state.isLoading
-
-        if (state.errorMessage != null) {
-            binding.authError.visibility = View.VISIBLE
-            binding.authError.text = if (state.errorMessage == AuthViewModel.MISSING_FIELDS) {
-                getString(R.string.auth_error_missing_fields)
-            } else {
-                state.errorMessage
-            }
-        } else {
-            binding.authError.visibility = View.GONE
-        }
-
-        if (state.completed) {
-            findNavController().popBackStack()
-        }
     }
 
     override fun onDestroyView() {

@@ -15,6 +15,9 @@ export default function LoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  /** Set when the account's email isn't confirmed yet: the backend emailed a 6-digit code instead. */
+  const [codeSentTo, setCodeSentTo] = useState<string | null>(null);
+  const [code, setCode] = useState('');
   const [idleNotice] = useState(wasSignedOutForIdle);
   useEffect(clearIdleSignOutNotice, []);
 
@@ -26,13 +29,48 @@ export default function LoginPage() {
     setLoading(true);
     try {
       resetIdleClock();
-      await signIn('password', { email: email.trim(), password, flow: 'signIn' });
+      const address = email.trim().toLowerCase();
+      if (codeSentTo) {
+        await signIn('password', { email: codeSentTo, code: code.trim(), flow: 'email-verification' });
+        return;
+      }
+      const { signingIn } = await signIn('password', { email: address, password, flow: 'signIn' });
+      if (!signingIn) setCodeSentTo(address);
     } catch {
-      setError('Incorrect email or password.');
+      setError(codeSentTo
+        ? 'That code is wrong or has expired. Check the latest email.'
+        : 'Incorrect email or password.');
     } finally {
       setLoading(false);
     }
   };
+
+  if (codeSentTo) {
+    return (
+      <AuthShell>
+        <div className="auth-header">
+          <h1 className="auth-title">Check your email</h1>
+          <p className="auth-subtitle">We sent a 6-digit code to {codeSentTo}. It expires in 15 minutes.</p>
+        </div>
+        <form onSubmit={handleSubmit} className="auth-form">
+          {error && <Alert variant="error">{error}</Alert>}
+          <div className="form-group">
+            <label htmlFor="code" className="form-label">Code</label>
+            <input id="code" className="form-input" value={code} inputMode="numeric" maxLength={6}
+              pattern="[0-9]{6}" autoComplete="one-time-code" required disabled={loading} autoFocus
+              onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} aria-invalid={!!error || undefined} />
+          </div>
+          <Button type="submit" variant="primary" block busy={loading}>
+            {loading ? 'Verifying…' : 'Verify'}
+          </Button>
+          <Button type="button" variant="ghost" block disabled={loading}
+            onClick={() => { setCodeSentTo(null); setCode(''); setError(''); }}>
+            Back
+          </Button>
+        </form>
+      </AuthShell>
+    );
+  }
 
   return (
     <AuthShell>

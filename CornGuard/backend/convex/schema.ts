@@ -305,4 +305,12 @@ export default defineSchema({
     reviewedAt: v.number(),
     updatedBy: v.optional(v.id("users")),
   }).index("by_code", ["diseaseCode"]),
+
+  // Dev only (AUTH_DEV_CODES=1): sign-up codes for the test domains, stored instead of emailed so
+  // scripts can finish verification (emailOtp.ts, devAccounts:latestAuthCode). Empty on prod.
+  devAuthCodes: defineTable({
+    email: v.string(),
+    code: v.string(),
+    at: v.number(),
+  }).index("by_email_and_at", ["email", "at"]),
 });

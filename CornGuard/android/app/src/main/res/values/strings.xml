@@ -299,6 +299,16 @@
     <string name="auth_toggle_to_signin">Already have an account? Sign in</string>
     <string name="auth_skip_action">Not now</string>
     <string name="auth_error_missing_fields">Please fill in all required fields.</string>
+    <string name="auth_title_code">Check your email</string>
+    <string name="auth_code_sent">We sent a 6-digit code to %1$s. Enter it below to confirm your email. It expires in 15 minutes.</string>
+    <string name="auth_code_hint">6-digit code</string>
+    <string name="auth_code_note">Can\'t find it? Check your Spam or Promotions folder.</string>
+    <string name="auth_code_resent">A new code was sent. Use the newest email.</string>
+    <string name="auth_verify_action">Verify</string>
+    <string name="auth_resend_action">Send a new code</string>
+    <string name="auth_resend_wait">Send a new code (%1$ds)</string>
+    <string name="auth_use_other_email">Use a different email</string>
+    <string name="auth_error_bad_code">Enter the 6-digit code from the email.</string>
     <string name="auth_required_signin_cta">Sign In</string>
 
     <!-- Profile & Settings -->

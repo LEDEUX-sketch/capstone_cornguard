@@ -152,14 +152,21 @@ export const remove = mutation({
 });
 
 /**
+ * Seeded baseline history (devAccounts.seedFarmBaseline, localId "seedbase-…"): it counts toward the
+ * barangay's baseline like any verified scan, but isn't drawn on the map, so an established baseline
+ * doesn't look like current reports.
+ */
+export const isBaselineSeed = (r: Pick<Doc<"diagnosisRecords">, "localId">) => r.localId.startsWith("seedbase-");
+
+/**
  * Verified disease reports from the last RECENT_MS (28 days) — what the map and "Reports near you"
  * show. Never Healthy scans, never scans from suspended accounts (they don't count toward severity
- * either).
+ * either), never seeded baseline history.
  */
 export async function recentDiseaseReports(ctx: QueryCtx, diseaseCode: string | undefined) {
   const since = Date.now() - RECENT_MS;
   const records = (await verifiedRecords(ctx, diseaseCode))
-    .filter((r) => r.capturedAt >= since && r.diseaseCode !== HEALTHY);
+    .filter((r) => r.capturedAt >= since && r.diseaseCode !== HEALTHY && !isBaselineSeed(r));
   const suspended = new Map<string, boolean>();
   const out: Doc<"diagnosisRecords">[] = [];
   for (const r of records) {

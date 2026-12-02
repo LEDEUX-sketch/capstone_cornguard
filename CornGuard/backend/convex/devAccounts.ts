@@ -2,7 +2,7 @@ import { modifyAccountCredentials } from "@convex-dev/auth/server";
 import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
-import { internalAction, internalMutation, type MutationCtx } from "./_generated/server";
+import { internalAction, internalMutation, internalQuery, type MutationCtx } from "./_generated/server";
 import { DISEASE_LABEL, isKnownBarangay } from "./outbreakAlerts";
 import { scheduleRecompute } from "./barangayStats";
 
@@ -335,5 +335,48 @@ export const seedFarmBaseline = internalMutation({
     }
     for (const code of Object.keys(DISEASE_LABEL)) await scheduleRecompute(ctx, { barangay, municipality, diseaseCode: code });
     return `${barangay}, ${municipality}: removed ${removed} seed farmer(s), added ${added} verified ${DISEASE_LABEL[diseaseCode]} scans`;
+  },
+});
+
+/** Dev only: keeps a sign-up code for a test-domain address (emailOtp.ts, AUTH_DEV_CODES=1). */
+export const storeAuthCode = internalMutation({
+  args: { email: v.string(), code: v.string() },
+  returns: v.null(),
+  handler: async (ctx, { email, code }) => {
+    await ctx.db.insert("devAuthCodes", { email: email.toLowerCase(), code, at: Date.now() });
+    return null;
+  },
+});
+
+/** Dev only: the newest code sent to a test address. `npx convex run devAccounts:latestAuthCode '{"email":"x@test.dev"}'` */
+export const latestAuthCode = internalQuery({
+  args: { email: v.string() },
+  returns: v.union(v.string(), v.null()),
+  handler: async (ctx, { email }) => {
+    const row = await ctx.db
+      .query("devAuthCodes")
+      .withIndex("by_email_and_at", (q) => q.eq("email", email.toLowerCase()))
+      .order("desc")
+      .first();
+    return row?.code ?? null;
+  },
+});
+
+/**
+ * Deletes one account by email (sign-in rows, profile, scans, posts, farms…), e.g. to retry a sign-up.
+ * CLI only: `npx convex run devAccounts:deleteAccount "{email:'someone@gmail.com'}"`
+ */
+export const deleteAccount = internalMutation({
+  args: { email: v.string() },
+  handler: async (ctx, { email }) => {
+    const id = email.trim().toLowerCase();
+    const account = await ctx.db
+      .query("authAccounts")
+      .withIndex("providerAndAccountId", (q) => q.eq("provider", "password").eq("providerAccountId", id))
+      .unique();
+    if (!account) return { deleted: false };
+    await deleteUser(ctx, account.userId);
+    await ctx.scheduler.runAfter(0, internal.barangayStats.recomputeAll, {});
+    return { deleted: true };
   },
 });

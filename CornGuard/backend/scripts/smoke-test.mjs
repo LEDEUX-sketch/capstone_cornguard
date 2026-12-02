@@ -35,12 +35,24 @@ async function expectError(label, fn) {
   }
 }
 
+/** New accounts get an email code (emailOtp.ts). On dev (AUTH_DEV_CODES=1) codes for test domains
+ *  are stored instead of emailed: read the newest one and finish verification. */
+async function finishVerification(anon, email, result) {
+  if (result?.tokens) return result;
+  const out = execSync(`npx convex run devAccounts:latestAuthCode "${JSON.stringify({ email }).replace(/"/g, '\\"')}"`,
+    { cwd: new URL("..", import.meta.url), encoding: "utf8" });
+  const code = JSON.parse(out.trim().split(/\r?\n/).pop());
+  if (!code) throw new Error(`No dev code for ${email}: set AUTH_DEV_CODES=1 on the dev deployment.`);
+  return await anon.action(api.auth.signIn, { provider: "password", params: { email, code, flow: "email-verification" } });
+}
+
 async function signIn(email, flow) {
   const anon = new ConvexHttpClient(url);
-  const result = await anon.action(api.auth.signIn, {
+  const first = await anon.action(api.auth.signIn, {
     provider: "password",
     params: { email, password, flow },
   });
+  const result = await finishVerification(anon, email, first);
   const client = new ConvexHttpClient(url);
   client.setAuth(result.tokens.token);
   return { client, tokens: result.tokens };
@@ -275,7 +287,7 @@ created.push([a.client, healthyId]);
 const markers = await b.client.query(api.diagnosisRecords.mapReports, {});
 check("Healthy scans never appear on the map", !markers.some((m) => m.recordId === healthyId));
 check("map markers are tagged active / recent", markers.every((m) => m.stage === "active" || m.stage === "recent"));
-check("map markers carry the reporter's name", markers.every((m) => typeof m.farmerName === "string" && m.farmerName.length > 0));
+check("map markers carry the reporter's name", markers.every((m) => typeof m.reporterName === "string" && m.reporterName.length > 0));
 
 // --- Baseline monitoring: history makes a barangay leave "collecting data" ---------------------
 // Backdated shares aren't auto-verified, so the admin verifies them. Two verified scans a week for

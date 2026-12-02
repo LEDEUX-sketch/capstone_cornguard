@@ -38,9 +38,20 @@ Requires Node 18+.
    in the console. Device tokens that FCM rejects as dead are switched off automatically.
    To check delivery, send a test push to the farmers in and around a barangay (CLI only):
    `npx convex run devAccounts:sendTestAlert "{barangay:'Poblacion', municipality:'City of Valencia', diseaseCode:'northern_leaf_blight'}"`.
-5. Point the app at the deployment: add `convex.url=https://<name>.convex.cloud` to
+5. Email verification (sign-up sends a 6-digit code, `convex/emailOtp.ts`). Codes go out from a
+   Gmail account over SMTP: on that account turn on 2-Step Verification, create an App password
+   (Google Account → Security → App passwords), then:
+   `npx convex env set GMAIL_USER <address>` and `npx convex env set GMAIL_APP_PASSWORD "<app password>"`.
+   Codes last 15 minutes and are single-use; Convex Auth rate-limits wrong codes and passwords.
+   - Dev deployment only: `AUTH_ALLOW_TEST_DOMAINS=1` allows new `@cornguard.app` / `@test.dev`
+     accounts, and `AUTH_DEV_CODES=1` stores their codes instead of emailing them, so the scripts
+     can finish sign-up (`npx convex run devAccounts:latestAuthCode "{email:'x@test.dev'}"`).
+     Never set these on prod.
+   - On a deployment that had accounts before verification existed, run once right after deploying:
+     `npx convex run authMigrations:markExistingVerified` (marks them verified so they still sign in).
+6. Point the app at the deployment: add `convex.url=https://<name>.convex.cloud` to
    `android/local.properties`.
-6. After registering your own account in the app, make it the first admin:
+7. After registering your own account in the app, make it the first admin:
    `npx convex run admin:bootstrapFirstAdmin "{email:'you@example.com'}"`.
 
 ## Checking the deployment

@@ -32,6 +32,7 @@
             android:textSize="32sp" />
 
         <TextView
+            android:id="@+id/authSubtitle"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
@@ -61,8 +62,35 @@
             android:hint="@string/auth_email_hint"
             android:inputType="textEmailAddress" />
 
+        <!-- Email verification: the 6-digit code emailed after Create Account (or signing in to an
+             unconfirmed account). Shown instead of the form fields while waiting for it. -->
+        <EditText
+            android:id="@+id/codeInput"
+            style="@style/Widget.CornGuard.Input"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="28dp"
+            android:autofillHints="smsOTPCode"
+            android:gravity="center"
+            android:hint="@string/auth_code_hint"
+            android:inputType="number"
+            android:letterSpacing="0.3"
+            android:maxLength="6"
+            android:textSize="26sp"
+            android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/codeNote"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:textAppearance="@style/TextAppearance.CornGuard.Secondary"
+            android:textSize="14sp"
+            android:visibility="gone" />
+
         <!-- Password with a show/hide (eye) button inside the field, for sign-in and sign-up. -->
         <FrameLayout
+            android:id="@+id/passwordFrame"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="14dp">

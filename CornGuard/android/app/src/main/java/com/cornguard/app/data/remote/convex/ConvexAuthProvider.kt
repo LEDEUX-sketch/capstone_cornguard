@@ -15,6 +15,12 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
+/**
+ * Sign-up, or sign-in to an account whose email isn't confirmed yet: the backend emailed a 6-digit
+ * code instead of starting a session. Finish with [ConvexAuthProvider.prepareCode] + login.
+ */
+class EmailVerificationRequiredException(val email: String) : Exception("A code was sent to $email")
+
 /** A Convex Auth session: short-lived JWT + long-lived, single-use refresh token. */
 data class ConvexSession(val token: String, val refreshToken: String)
 
@@ -34,9 +40,12 @@ class ConvexAuthProvider(
     deploymentUrl: String
 ) : AuthProvider<ConvexSession> {
 
-    enum class Flow(val value: String) { SIGN_IN("signIn"), SIGN_UP("signUp") }
+    enum class Flow(val value: String) {
+        SIGN_IN("signIn"), SIGN_UP("signUp"), EMAIL_VERIFICATION("email-verification")
+    }
 
-    private data class Credentials(val email: String, val password: String, val flow: Flow)
+    /** [secret] is the password, or the emailed code for [Flow.EMAIL_VERIFICATION]. */
+    private data class Credentials(val email: String, val secret: String, val flow: Flow)
 
     private val http = ConvexHttp(deploymentUrl)
     private val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -49,7 +58,13 @@ class ConvexAuthProvider(
     @Volatile private var sessionObtainedAt = 0L
 
     fun prepare(email: String, password: String, flow: Flow) {
-        pending = Credentials(email.trim(), password, flow)
+        // Lowercased like the backend's profile(), so the emailed code matches the same address.
+        pending = Credentials(email.trim().lowercase(), password, flow)
+    }
+
+    /** Stages the emailed 6-digit code for the next login (finishes a sign-up or unverified sign-in). */
+    fun prepareCode(email: String, code: String) {
+        pending = Credentials(email.trim().lowercase(), code.trim(), Flow.EMAIL_VERIFICATION)
     }
 
     /** True while a refresh token is stored, i.e. a session can still be restored. */
@@ -68,9 +83,9 @@ class ConvexAuthProvider(
             runCatching {
                 val params = JSONObject()
                     .put("email", credentials.email)
-                    .put("password", credentials.password)
+                    .put(if (credentials.flow == Flow.EMAIL_VERIFICATION) "code" else "password", credentials.secret)
                     .put("flow", credentials.flow.value)
-                signIn(JSONObject().put("provider", "password").put("params", params))
+                signIn(JSONObject().put("provider", "password").put("params", params), credentials.email)
             }.onSuccess {
                 save(it)
                 scheduleRefresh(onIdToken)
@@ -112,8 +127,13 @@ class ConvexAuthProvider(
             }
     }
 
-    private suspend fun signIn(args: JSONObject): ConvexSession {
+    private suspend fun signIn(args: JSONObject, email: String? = null): ConvexSession {
         val value = http.action("auth:signIn", args) as? JSONObject
+        // A credentials sign-in that succeeds without a session ({ tokens: null }) means a code was
+        // emailed instead (see backend/convex/auth.ts).
+        if (email != null && value != null && value.optJSONObject("tokens") == null && !value.has("redirect")) {
+            throw EmailVerificationRequiredException(email)
+        }
         val tokens = value?.optJSONObject("tokens")
             ?: throw ConvexHttp.CallException("Sign-in did not return a session", value.toString())
         return ConvexSession(tokens.getString("token"), tokens.getString("refreshToken"))

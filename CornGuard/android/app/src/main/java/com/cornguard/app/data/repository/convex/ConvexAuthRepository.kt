@@ -6,6 +6,7 @@ import com.cornguard.app.data.model.AuthUser
 import com.cornguard.app.data.remote.convex.ConvexAuthProvider
 import com.cornguard.app.data.remote.convex.ConvexBackend
 import com.cornguard.app.data.remote.convex.ConvexHttp
+import com.cornguard.app.data.remote.convex.EmailVerificationRequiredException
 import com.cornguard.app.data.remote.convex.UserDto
 import com.cornguard.app.data.repository.AuthRepository
 import dev.convex.android.AuthState
@@ -59,6 +60,9 @@ class ConvexAuthRepository(
     override suspend fun signInWithEmail(email: String, password: String): AuthResult =
         AuthResult(authenticate(email, password, ConvexAuthProvider.Flow.SIGN_IN), isNewUser = false)
 
+    override suspend fun verifyEmailCode(email: String, code: String, isNewUser: Boolean): AuthResult =
+        AuthResult(authenticate(email, code, ConvexAuthProvider.Flow.EMAIL_VERIFICATION), isNewUser)
+
     override suspend fun signOut() {
         backend.authProvider.signOutRemote()
         backend.client.logout(appContext)
@@ -91,8 +95,13 @@ class ConvexAuthRepository(
         password: String,
         flow: ConvexAuthProvider.Flow
     ): AuthUser = withContext(Dispatchers.IO) {
-        backend.authProvider.prepare(email, password, flow)
-        backend.client.login(appContext).getOrElse { throw IllegalStateException(friendlyMessage(it, flow), it) }
+        if (flow == ConvexAuthProvider.Flow.EMAIL_VERIFICATION) backend.authProvider.prepareCode(email, password)
+        else backend.authProvider.prepare(email, password, flow)
+        backend.client.login(appContext).getOrElse { error ->
+            generateSequence(error) { it.cause }.filterIsInstance<EmailVerificationRequiredException>().firstOrNull()
+                ?.let { throw it }
+            throw IllegalStateException(friendlyMessage(error, flow), error)
+        }
         val viewer = withTimeout(VIEWER_TIMEOUT_MS) {
             backend.client.subscribe<UserDto?>("users:viewer")
                 .map { it.getOrNull() }
@@ -108,7 +117,13 @@ class ConvexAuthRepository(
         error is IOException || error.cause is IOException ->
             "Couldn't reach the server. Check your connection and try again."
         error !is ConvexHttp.CallException -> error.message ?: GENERIC_ERROR
+        error.message.orEmpty().contains("code email") ->
+            "We couldn't send the code email. Please try again in a few minutes."
         flow == ConvexAuthProvider.Flow.SIGN_IN -> "Incorrect email or password."
+        flow == ConvexAuthProvider.Flow.EMAIL_VERIFICATION ->
+            "That code is wrong or has expired. Check the latest email or send a new code."
+        error.message.orEmpty().contains("Use your own email") ->
+            "Use your own email address: we'll send a code to it."
         else -> "Couldn't create the account. This email may already be registered."
     }
 
