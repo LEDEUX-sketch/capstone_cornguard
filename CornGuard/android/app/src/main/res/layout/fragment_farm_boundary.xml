@@ -133,6 +133,17 @@
             tools:text="Too few points were recorded. Walk the whole edge, then tap Stop."
             tools:visibility="visible" />
 
+        <!-- Demo builds only (BuildConfig.DEMO_FARMS_ANYWHERE): farm walked outside Bukidnon. -->
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/farmBoundaryPickArea"
+            style="@style/Widget.CornGuard.Button.Secondary"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:minHeight="48dp"
+            android:text="@string/farm_boundary_pick_area"
+            android:visibility="gone" />
+
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"

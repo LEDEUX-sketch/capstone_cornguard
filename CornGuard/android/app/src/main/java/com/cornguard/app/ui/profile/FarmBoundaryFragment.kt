@@ -32,6 +32,7 @@ import com.cornguard.app.databinding.FragmentFarmBoundaryBinding
 import com.cornguard.app.di.ServiceLocator
 import com.cornguard.app.location.BoundaryRecording
 import com.cornguard.app.permissions.AppPermission
+import com.cornguard.app.ui.common.BarangayPickerBottomSheet
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import kotlinx.coroutines.launch
 import java.util.Locale
@@ -89,6 +90,18 @@ class FarmBoundaryFragment : Fragment() {
         binding.farmBoundaryMain.setOnClickListener { onMainClicked() }
         binding.farmBoundaryRestart.setOnClickListener { viewModel.reset(); binding.farmBoundaryName.text = null }
         binding.farmBoundaryName.doAfterTextChanged { render(viewModel.state.value) }
+        // Demo builds: a farm walked outside Bukidnon is counted in a barangay the farmer picks.
+        binding.farmBoundaryPickArea.setOnClickListener {
+            if (childFragmentManager.findFragmentByTag(BarangayPickerBottomSheet.TAG) == null) {
+                BarangayPickerBottomSheet().show(childFragmentManager, BarangayPickerBottomSheet.TAG)
+            }
+        }
+        childFragmentManager.setFragmentResultListener(BarangayPickerBottomSheet.RESULT, viewLifecycleOwner) { _, result ->
+            ServiceLocator.barangayResolver.find(
+                result.getString(BarangayPickerBottomSheet.KEY_BARANGAY).orEmpty(),
+                result.getString(BarangayPickerBottomSheet.KEY_MUNICIPALITY).orEmpty()
+            )?.let { viewModel.chooseBarangay(it) }
+        }
         setUpWebView()
 
         if (hasLocationAccess()) viewModel.preview()
@@ -172,14 +185,28 @@ class FarmBoundaryFragment : Fragment() {
         val stopped = state.phase == BoundaryPhase.STOPPED
         val canName = stopped && state.problem == null && !state.resolving && state.barangay != null
         b.farmBoundarySaveGroup.visibility = if (canName) View.VISIBLE else View.GONE
-        state.barangay?.let { b.farmBoundaryArea.text = getString(R.string.result_location_area, it.name, it.municipality) }
+        state.barangay?.let {
+            b.farmBoundaryArea.text = if (state.outsideBukidnon) {
+                getString(R.string.farm_boundary_area_demo, it.name, it.municipality)
+            } else {
+                getString(R.string.result_location_area, it.name, it.municipality)
+            }
+        }
+        val demoOutside = BuildConfig.DEMO_FARMS_ANYWHERE && stopped && state.problem == null &&
+            !state.resolving && state.outsideBukidnon
+        b.farmBoundaryPickArea.visibility = if (demoOutside) View.VISIBLE else View.GONE
+        b.farmBoundaryPickArea.setText(
+            if (state.barangay == null) R.string.farm_boundary_pick_area else R.string.farm_boundary_change_area
+        )
 
         val error = when {
             !stopped -> null
             state.problem == BoundaryRecording.Problem.TOO_FEW_POINTS -> getString(R.string.farm_boundary_too_few)
             state.problem == BoundaryRecording.Problem.TOO_SMALL -> getString(R.string.farm_boundary_too_small)
             state.problem == BoundaryRecording.Problem.TOO_LARGE -> getString(R.string.farm_boundary_too_large)
-            !state.resolving && state.barangay == null -> getString(R.string.farm_boundary_outside)
+            !state.resolving && state.barangay == null -> getString(
+                if (BuildConfig.DEMO_FARMS_ANYWHERE) R.string.farm_boundary_outside_demo else R.string.farm_boundary_outside
+            )
             state.saveFailed -> getString(R.string.farm_boundary_save_failed)
             state.gapToStartM > GAP_WARNING_M -> getString(R.string.farm_boundary_gap_note, state.gapToStartM.toInt())
             else -> null

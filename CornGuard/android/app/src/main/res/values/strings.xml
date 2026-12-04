@@ -367,6 +367,11 @@
     <string name="farm_boundary_too_small">The shape is too small to be a farm. Tap Start over and walk the whole edge.</string>
     <string name="farm_boundary_too_large">The shape is larger than 500 ha. Tap Start over and walk only your farm\'s edge.</string>
     <string name="farm_boundary_outside">This farm is outside Bukidnon. Farms can only be saved inside the Outbreak Map\'s area.</string>
+    <!-- Demo builds only (demo.farmsAnywhere): a farm walked outside Bukidnon. -->
+    <string name="farm_boundary_outside_demo">This farm is outside Bukidnon. Demo build: pick the Bukidnon barangay it should count in.</string>
+    <string name="farm_boundary_pick_area">Pick a barangay (demo)</string>
+    <string name="farm_boundary_change_area">Change barangay (demo)</string>
+    <string name="farm_boundary_area_demo">Counts in %1$s, %2$s (demo: farm is outside Bukidnon)</string>
     <string name="farm_boundary_save_failed">Couldn\'t save the farm. Please try again.</string>
     <string name="farm_boundary_gap_note">You stopped %1$d m from where you started. The app closes the shape with a straight line. Tap Start over if that cuts off part of your farm.</string>
     <string name="farm_boundary_leave_title">Discard this boundary?</string>

@@ -2,6 +2,7 @@ package com.cornguard.app.ui.profile
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.cornguard.app.BuildConfig
 import com.cornguard.app.di.ServiceLocator
 import com.cornguard.app.location.BarangayResolver
 import com.cornguard.app.location.BoundaryRecording
@@ -32,6 +33,12 @@ data class BoundaryUiState(
     val problem: BoundaryRecording.Problem? = null,
     /** Barangay the stopped boundary's middle lies in; null = outside Bukidnon (can't be saved). */
     val barangay: BarangayResolver.Barangay? = null,
+    /**
+     * The middle is outside Bukidnon. Normally the farm can't be saved; in a demo build
+     * ([BuildConfig.DEMO_FARMS_ANYWHERE]) the farmer picks the Bukidnon barangay it counts in
+     * ([chooseBarangay]). The boundary and its middle point stay where they were walked.
+     */
+    val outsideBukidnon: Boolean = false,
     val resolving: Boolean = false,
     val saving: Boolean = false,
     val gpsFailed: Boolean = false,
@@ -110,8 +117,14 @@ class FarmBoundaryViewModel : ViewModel() {
             val barangay = withContext(Dispatchers.Default) {
                 ServiceLocator.barangayResolver.resolve(middle.lat, middle.lng)
             }
-            _state.update { it.copy(barangay = barangay, resolving = false) }
+            _state.update { it.copy(barangay = barangay, outsideBukidnon = barangay == null, resolving = false) }
         }
+    }
+
+    /** Demo builds only: the barangay a farm walked outside Bukidnon counts in. */
+    fun chooseBarangay(barangay: BarangayResolver.Barangay) {
+        if (!BuildConfig.DEMO_FARMS_ANYWHERE) return
+        _state.update { if (it.phase == BoundaryPhase.STOPPED && it.outsideBukidnon) it.copy(barangay = barangay) else it }
     }
 
     /** Throws the walk away (Start over). */
