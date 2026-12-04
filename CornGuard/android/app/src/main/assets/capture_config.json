@@ -1,0 +1,17 @@
+{
+  "_note": "DEVELOPMENT VALUES, not validated. In-app scan camera: leaf box size and live photo-quality checks (ui/scan/LeafQuality.kt). Grey levels are 0-255 on the box scaled to sample_size x sample_size. Record validated values in claude/09_ML_MODEL_CONTRACT.md before treating them as final.",
+  "analyses_per_second": 3,
+  "box_fraction": 0.75,
+  "box_center_y": 0.47,
+  "grid": 4,
+  "sample_size": 112,
+  "min_sharpness": 20.0,
+  "max_motion": 14.0,
+  "min_brightness": 50.0,
+  "max_brightness": 220.0,
+  "cell_dark_below": 40.0,
+  "glare_pixel_level": 250,
+  "max_glare_fraction": 0.08,
+  "cell_glare_fraction": 0.3,
+  "require_corn_to_capture": true
+}

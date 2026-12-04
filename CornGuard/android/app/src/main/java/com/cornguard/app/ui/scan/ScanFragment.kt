@@ -4,6 +4,7 @@ import android.content.res.ColorStateList
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Bundle
+import android.widget.Toast
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -57,10 +58,17 @@ import kotlinx.coroutines.withContext
  *  - A guest (signed out) can scan without any of that, but nothing is saved: the result is shown
  *    and then gone ([ResultBottomSheet.newPreview]).
  *
- * Frame the leaf: each photo first opens a step where the farmer moves a square box ([LeafFrameView])
- * onto one leaf. The gate still checks the whole photo (how it was trained), but only the boxed crop
- * goes to the disease model and is saved, because soil, sky and hands in the frame make the model
- * call healthy leaves diseased (ML_V5_FIELD_RETRAINING.md §9).
+ * In-app camera with a fixed leaf box ([LeafCameraController], [LeafBoxOverlayView]): the farmer puts
+ * one leaf in a square at the centre of the preview. A few times a second the box is checked live:
+ * the corn gate on the box ("Corn leaf detected") and photo quality ([LeafQuality]: sharpness,
+ * light, glare, holding still), with unclear parts of the box shaded and one hint shown. The shutter
+ * works only when the checks pass. Only the box is analysed and saved, because soil, sky and hands
+ * in the frame make the model call healthy leaves diseased (ML_V5_FIELD_RETRAINING.md §9). The box is
+ * fixed on purpose: the models classify an image, they can't find leaves, and a close-up of one leaf
+ * is what they were trained on.
+ *
+ * Fallback: if the in-app camera can't open, the phone's camera app is used and the farmer moves a
+ * square box ([LeafFrameView]) onto one leaf; there the gate checks the whole photo, as before.
  */
 class ScanFragment : Fragment() {
 
@@ -74,6 +82,15 @@ class ScanFragment : Fragment() {
 
     /** When and where the photo in the frame step was taken. */
     private var capture: Capture? = null
+
+    /** The in-app camera; null until first opened, or if its config can't be read (then: fallback). */
+    private var camera: LeafCameraController? = null
+    private var captureConfig: CaptureConfig? = null
+
+    // System Back while the camera is open closes it instead of leaving the Scan tab.
+    private val closeCameraOnBack = object : OnBackPressedCallback(false) {
+        override fun handleOnBackPressed() = closeLiveCamera()
+    }
 
     // System Back while framing closes the step instead of leaving the Scan tab.
     private val closeFrameStepOnBack = object : OnBackPressedCallback(false) {
@@ -116,6 +133,9 @@ class ScanFragment : Fragment() {
         binding.scanFrameAnalyzeButton.setOnClickListener { onAnalyzeFramed() }
         binding.scanFrameRetakeButton.setOnClickListener { hideFrameStep() }
         requireActivity().onBackPressedDispatcher.addCallback(viewLifecycleOwner, closeFrameStepOnBack)
+        requireActivity().onBackPressedDispatcher.addCallback(viewLifecycleOwner, closeCameraOnBack)
+        binding.scanCameraClose.setOnClickListener { closeLiveCamera() }
+        binding.scanShutterButton.setOnClickListener { onShutter() }
         binding.scanArea.setOnClickListener {
             val signedIn = ServiceLocator.authRepository.getCurrentUser() != null
             findNavController().navigate(if (signedIn) R.id.profileFragment else R.id.authFragment)
@@ -125,6 +145,12 @@ class ScanFragment : Fragment() {
     override fun onResume() {
         super.onResume()
         renderArea()
+    }
+
+    // The camera is released when the app goes to the background; the farmer reopens it.
+    override fun onPause() {
+        super.onPause()
+        if (_binding?.scanCameraLayer?.visibility == View.VISIBLE) closeLiveCamera()
     }
 
     /** Guest mode, "record your farm first", or the farms photos are checked against. */
@@ -196,9 +222,120 @@ class ScanFragment : Fragment() {
 
     private fun openCameraIfAllowed() {
         if (ServiceLocator.permissionManager.isGranted(AppPermission.CAMERA)) {
-            launchCamera()
+            openLiveCamera()
         } else {
             cameraPermissionLauncher.launch(AppPermission.CAMERA.manifestPermissions.first())
+        }
+    }
+
+    /** Opens the in-app camera, or the phone's camera app if it can't be used. */
+    private fun openLiveCamera() {
+        val config = captureConfig ?: runCatching { CaptureConfigLoader.load(requireContext().assets) }
+            .onSuccess { captureConfig = it }
+            .getOrNull()
+        if (config == null) {
+            fallBackToCameraApp()
+            return
+        }
+        val controller = camera ?: LeafCameraController(requireContext().applicationContext, config, ServiceLocator.cornGate)
+            .also { camera = it }
+        val b = binding
+        b.scanBoxOverlay.boxFraction = config.boxFraction
+        b.scanBoxOverlay.boxCenterY = config.boxCenterY
+        b.scanBoxOverlay.clear()
+        b.scanCameraHint.setText(R.string.scan_camera_starting)
+        b.scanShutterButton.isEnabled = false
+        b.scanCameraLayer.visibility = View.VISIBLE
+        closeCameraOnBack.isEnabled = true
+        // The preview's ViewPort exists only once it is laid out.
+        b.scanPreview.post {
+            if (_binding == null || b.scanCameraLayer.visibility != View.VISIBLE) return@post
+            controller.start(
+                previewView = b.scanPreview,
+                owner = viewLifecycleOwner,
+                onStatus = { renderCameraStatus(it) },
+                onReady = {},
+                onFailed = {
+                    closeLiveCamera()
+                    fallBackToCameraApp()
+                },
+            )
+        }
+    }
+
+    private fun fallBackToCameraApp() {
+        context?.let { Toast.makeText(it, R.string.scan_camera_fallback, Toast.LENGTH_LONG).show() }
+        launchCamera()
+    }
+
+    private fun renderCameraStatus(status: LeafCameraController.Status) {
+        val b = _binding ?: return
+        if (b.scanCameraLayer.visibility != View.VISIBLE) return
+        val decision = status.decision
+        b.scanBoxOverlay.show(status.quality.cells, ready = decision.canCapture && decision.hint == CaptureHint.READY)
+        b.scanCameraHint.setText(
+            when (decision.hint) {
+                CaptureHint.NOT_CORN -> if (decision.canCapture) R.string.scan_camera_ready_unsure else R.string.scan_camera_not_corn
+                CaptureHint.TOO_DARK -> R.string.scan_camera_too_dark
+                CaptureHint.GLARE -> R.string.scan_camera_glare
+                CaptureHint.HOLD_STILL -> R.string.scan_camera_hold_still
+                CaptureHint.READY -> R.string.scan_camera_ready
+            }
+        )
+        b.scanCameraHint.setTextColor(
+            if (decision.hint == CaptureHint.READY) ContextCompat.getColor(requireContext(), R.color.cg_accent_green)
+            else 0xFFFFFFFF.toInt()
+        )
+        b.scanShutterButton.isEnabled = decision.canCapture
+    }
+
+    private fun closeLiveCamera() {
+        camera?.stop()
+        val b = _binding ?: return
+        b.scanCameraLayer.visibility = View.GONE
+        b.scanBoxOverlay.clear()
+        closeCameraOnBack.isEnabled = false
+    }
+
+    /** Shutter: the photo, then the GPS/farm check, then the box crop goes to the gate and the model. */
+    private fun onShutter() {
+        val controller = camera ?: return
+        val config = captureConfig ?: return
+        binding.scanShutterButton.isEnabled = false
+        controller.pause(true)
+        val takenAt = System.currentTimeMillis()
+        val dir = File(requireContext().cacheDir, "scan_capture").apply { mkdirs() }
+        dir.listFiles()?.forEach { it.delete() }
+        val file = File(dir, "capture_$takenAt.jpg")
+        setProcessing(true)
+        controller.takePhoto(
+            file,
+            onSaved = { saved -> onLivePhoto(saved, takenAt, config) },
+            onFailed = {
+                setProcessing(false)
+                controller.pause(false)
+                context?.let { ctx -> Toast.makeText(ctx, R.string.scan_camera_failed, Toast.LENGTH_SHORT).show() }
+            },
+        )
+    }
+
+    private fun onLivePhoto(file: File, takenAt: Long, config: CaptureConfig) {
+        clearError()
+        viewLifecycleOwner.lifecycleScope.launch {
+            val photo = withContext(Dispatchers.IO) {
+                runCatching { ScanImageDecoder.decode(requireContext().contentResolver, Uri.fromFile(file)) }.getOrNull()
+            }
+            closeLiveCamera()
+            if (photo == null) {
+                setProcessing(false)
+                showError(getString(R.string.scan_invalid_image))
+                return@launch
+            }
+            val leaf = withContext(Dispatchers.Default) { LeafCameraController.cropToBox(photo, config.boxFraction, config.boxCenterY) }
+            setProcessing(false)
+            val taken = resolveCapture(takenAt) ?: return@launch
+            // The live camera checked the box, so the gate checks the box here too.
+            analyze(gateImage = leaf, leaf = leaf, taken = taken)
         }
     }
 
@@ -220,35 +357,8 @@ class ScanFragment : Fragment() {
      */
     private fun handlePhotoTaken(uri: Uri, takenAt: Long) {
         clearError()
-        val user = ServiceLocator.authRepository.getCurrentUser()
         viewLifecycleOwner.lifecycleScope.launch {
-            val taken = if (user == null) {
-                Capture(takenAt, position = null, accuracyM = null, farm = null, distanceM = null)
-            } else {
-                setProcessing(true, R.string.scan_getting_location)
-                val fix = runCatchingCancellable { ServiceLocator.locationHelper.getLastKnownLocation() }.getOrNull()
-                if (fix == null) {
-                    setProcessing(false)
-                    showError(getString(R.string.scan_no_gps))
-                    return@launch
-                }
-                val position = GeoPoint(fix.latitude, fix.longitude)
-                val nearest = ServiceLocator.farmRepository.nearestFarm(user.uid, position)
-                if (nearest == null) {
-                    // Farms were removed while the camera was open.
-                    setProcessing(false)
-                    askToRecordFarm()
-                    return@launch
-                }
-                Capture(
-                    takenAt = takenAt,
-                    position = position,
-                    accuracyM = if (fix.hasAccuracy()) fix.accuracy else null,
-                    farm = nearest.first.takeIf { nearest.second <= NEAR_FARM_M },
-                    nearestFarm = nearest.first,
-                    distanceM = nearest.second
-                )
-            }
+            val taken = resolveCapture(takenAt) ?: return@launch
             setProcessing(true)
             val bitmap = withContext(Dispatchers.IO) {
                 runCatching { ScanImageDecoder.decode(requireContext().contentResolver, uri) }.getOrNull()
@@ -261,6 +371,38 @@ class ScanFragment : Fragment() {
             capture = taken
             showFrameStep(bitmap, taken)
         }
+    }
+
+    /**
+     * When and where a photo was taken. Signed in: a fresh GPS fix (no fix = refused, error shown)
+     * and the nearest farm. Guest: time only. Null = refused; the reason is already shown.
+     */
+    private suspend fun resolveCapture(takenAt: Long): Capture? {
+        val user = ServiceLocator.authRepository.getCurrentUser()
+            ?: return Capture(takenAt, position = null, accuracyM = null, farm = null, distanceM = null)
+        setProcessing(true, R.string.scan_getting_location)
+        val fix = runCatchingCancellable { ServiceLocator.locationHelper.getLastKnownLocation() }.getOrNull()
+        if (fix == null) {
+            setProcessing(false)
+            showError(getString(R.string.scan_no_gps))
+            return null
+        }
+        val position = GeoPoint(fix.latitude, fix.longitude)
+        val nearest = ServiceLocator.farmRepository.nearestFarm(user.uid, position)
+        setProcessing(false)
+        if (nearest == null) {
+            // Farms were removed while the camera was open.
+            askToRecordFarm()
+            return null
+        }
+        return Capture(
+            takenAt = takenAt,
+            position = position,
+            accuracyM = if (fix.hasAccuracy()) fix.accuracy else null,
+            farm = nearest.first.takeIf { nearest.second <= NEAR_FARM_M },
+            nearestFarm = nearest.first,
+            distanceM = nearest.second
+        )
     }
 
     private fun showFrameStep(photo: Bitmap, taken: Capture) {
@@ -314,14 +456,19 @@ class ScanFragment : Fragment() {
         val photo = framingPhoto ?: return
         val taken = capture ?: return
         val leaf = binding.scanFrameView.cropToFrame() ?: return
+        // Fallback path (phone's camera app): the gate checks the whole photo, as it was trained.
+        analyze(gateImage = photo, leaf = leaf, taken = taken)
+    }
+
+    private fun analyze(gateImage: Bitmap, leaf: Bitmap, taken: Capture) {
         clearError()
         setProcessing(true)
         viewLifecycleOwner.lifecycleScope.launch {
-            // Corn gate first, on the whole photo: a photo that isn't a corn leaf never reaches the
-            // disease classifier, is never saved to history, and never opens the result sheet.
+            // Corn gate first: a photo that isn't a corn leaf never reaches the disease classifier,
+            // is never saved to history, and never opens the result sheet.
             val outcome = withContext(Dispatchers.Default) {
                 runCatching {
-                    val gate = ServiceLocator.cornGate?.check(photo)
+                    val gate = ServiceLocator.cornGate?.check(gateImage)
                     if (gate != null && !gate.isCorn) {
                         ScanOutcome.NotCorn(gate)
                     } else {
@@ -440,6 +587,8 @@ class ScanFragment : Fragment() {
 
     override fun onDestroyView() {
         super.onDestroyView()
+        camera?.release()
+        camera = null
         framingPhoto = null
         capture = null
         _binding = null

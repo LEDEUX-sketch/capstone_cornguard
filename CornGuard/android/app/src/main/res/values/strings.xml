@@ -45,6 +45,20 @@
     <string name="scan_frame_retake">Take another photo</string>
     <string name="scan_frame_image_description">Your photo with a box over the part to analyze</string>
     <string name="scan_open_camera">Open Camera</string>
+    <!-- In-app scan camera (LeafCameraController): fixed leaf box, live checks, one hint at a time. -->
+    <string name="scan_camera_title">Put one corn leaf in the box</string>
+    <string name="scan_camera_close">Close camera</string>
+    <string name="scan_camera_starting">Starting camera…</string>
+    <string name="scan_camera_shutter">Take photo</string>
+    <string name="scan_camera_ready">Corn leaf detected. Take the photo.</string>
+    <string name="scan_camera_ready_unsure">Not sure this is a corn leaf. You can still take the photo.</string>
+    <string name="scan_camera_not_corn">Point the box at a corn leaf so the leaf fills it</string>
+    <string name="scan_camera_too_dark">Too dark. Move to better light.</string>
+    <string name="scan_camera_glare">Too bright. Move out of direct sunlight or shade the leaf.</string>
+    <string name="scan_camera_hold_still">Hold still</string>
+    <string name="scan_camera_grid_legend">Shaded squares are unclear: blurry, too dark or too bright.</string>
+    <string name="scan_camera_failed">Couldn\'t take the photo. Please try again.</string>
+    <string name="scan_camera_fallback">The in-app camera isn\'t available on this phone, so the phone\'s camera app is used.</string>
     <string name="scan_area_guest">Guest mode: results aren\'t saved. <u>Sign in</u> to keep and share your scans</string>
     <string name="scan_area_no_farm"><u>Record your farm boundary</u> to start scanning</string>
     <plurals name="scan_area_farms">

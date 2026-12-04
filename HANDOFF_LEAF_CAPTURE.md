@@ -1,5 +1,12 @@
 # CornGuard — Session Handoff: UI check → phone testing → model check → guided leaf capture
 
+> **Status 2026-12-04: Part A is built** on `feature/leaf-camera-guide` (from
+> `demo/farm-boundary-plus-scan-review`, not merged). It differs from §8 below: a **fixed square box**
+> instead of a leaf-shaped outline, a 4×4 grid shading unclear parts of the photo, and a single
+> branch instead of three. See §8 for what was built and §9 for what is left. §1–§7 are the
+> 2026-11-27 session and partly out of date: v4 numbers (the app now ships model v5), the
+> `feature/geo-minify` branch, and the 0.60 auto-verify threshold (now 0.80).
+
 Session date: 2026-11-27. Committed on `feature/geo-minify` at the user's request. Paths under `.local-test/`,
 `backend/.env.local`, `android/local.properties` and the scratchpad exist only on the author's PC.
 Follows `HANDOFF_UI_REDESIGN.md` (local-only; that redesign is now **merged**, see §3).
@@ -124,39 +131,33 @@ Known stale test: `EmulatorLeafImagesTest` expects the v3 SHA (`DFE14E…`) but 
 5. For a shareable APK, point `convex.url` back to the real dev deployment (held by the teammate who runs
    `npx convex dev`; the v0.2.5.2 release was cut by Marc) — never ship the local URL.
 
-## 8. Guided one-leaf capture — what to build (from the existing plan, adjusted by §5)
+## 8. Guided one-leaf capture: what was built (`feature/leaf-camera-guide`)
 
-Source of truth: `docs/MULTI_PHOTO_LEAF_CAPTURE_PLAN.md` (status "Proposal, not approved"; user has now
-approved the **one-leaf guided capture** direction). Part A, plan steps 1–3:
-
-1. **`feature/camerax-capture`** — replace the system-camera `TakePicture` intent in `ScanFragment.launchCamera()`
-   with an in-app CameraX `LeafCaptureFragment` (`PreviewView` + `ImageAnalysis` + `ImageCapture`). Offline only.
-   New deps (camera-core/camera2/lifecycle/view) → check APK size (already 55.6 MB debug).
-2. **`feature/leaf-outline-overlay`** — `LeafOutlineOverlayView` (vector leaf path, dimmed scrim, turns
-   `cg_accent_green` when checks pass), preview→sensor coordinate mapping, **crop to outline before gate + classifier**
-   (keep the uncropped original for history). Validate crop with §5 photos first (plan §6.2).
-3. **`feature/capture-quality-gate`** — live checks on the outline crop, 2–3/s: corn gate ≥ 0.5, sharpness (Laplacian
-   variance), brightness ~50–220, steady 3 frames; add a **glare/over-exposure** check (§5). Shutter disabled until all
-   pass; one plain hint at a time ("Move closer so the leaf fills the outline", "Hold still", "Too dark", "Point at a
-   corn leaf"). Thresholds in `assets/capture_config.json`, marked development-only.
-   Gallery: outline-fit screen (plan §3.5) unless the user removes gallery (§1 Q2).
-
-Use the approved design system for the camera UI (handoff UI §6: earth tokens, Inter, Android body ≥ 15 sp, 48 dp
-targets, wording "AI detection", never "diagnosis"). Strings English only for now (Bisaya pending).
-Contracts: crop + capture checks change the scan input → update `claude/09_ML_MODEL_CONTRACT.md` and tell the team
-(`claude/04_DEVELOPMENT_RULES.md` #3). Multi-photo (Part B) adds DB v4 + Convex fields — only if approved.
+- **In-app camera (CameraX 1.3.4):** `ui/scan/LeafCameraController.kt`. Preview, live analysis and
+  capture are bound in one `UseCaseGroup` with the preview's ViewPort, so the box on screen, the box
+  checked live and the box cut from the photo are the same area (checked on the emulator by dumping an
+  analysis box). Offline only. If the camera can't open, the old flow is used (phone camera app, then
+  drag-the-box `LeafFrameView`).
+- **Fixed box:** `ui/scan/LeafBox.kt`, drawn by `LeafBoxOverlayView.kt`. Size and position in
+  `assets/capture_config.json` (`box_fraction` 0.75, `box_center_y` 0.47). The panel's "auto bounding
+  box" was not built: the models can't locate leaves (needs object detection + hand-boxed data).
+- **Live checks, 3/s:** `ui/scan/LeafQuality.kt`: corn gate, sharpness, steadiness, brightness, glare;
+  one hint at a time; grid cells shaded where the photo is blurry, dark or too bright. The shutter
+  works only when all pass. Thresholds are development values (`capture_config.json`);
+  `require_corn_to_capture` can be set to false for a demo if real leaves get blocked.
+- **Scan input change:** gate + disease model both run on the box crop; recorded with first numbers in
+  `CornGuard/claude/09_ML_MODEL_CONTRACT.md` ("Scan input: the leaf box").
+- **Tests:** `LeafQualityTest` (12). Testing Guide M-SCAN-09…13.
+- **Also fixed on this branch:** `users.farmsForUser` returned `[]` when called before the sign-in
+  token was attached (app start), and the farm sync then deleted the phone's uploaded farms. It now
+  throws when not signed in, so the sync retries (deployed to dev 2026-12-04).
 
 ## 9. Next steps
 
-1. Ask §1 questions. Resolve `feature/geo-minify` first (user commits; revert `api.d.ts`).
-2. When the phone is connected: push `.local-test/.../photos/` to the `leaftest` folder and run
-   `./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.cornguard.app.model.InternetLeafImagesTest`,
-   then `adb logcat -s LeafTest` — confirm on-device numbers match §5.
-3. Branch `feature/camerax-capture` from `develop`; build plan steps 1–3 (§8), stopping for approval between steps.
-4. Re-run the §5 set through crop-to-outline; then take real Bukidnon leaf photos with the new camera on the phone.
-5. Verify (CLAUDE.md): unit tests, `compileDebugKotlin`, airplane-mode scan (no backend needed), low-end phone preview
-   smoothness, APK size.
+1. On a real phone: M-SCAN-09…13. Note how often real corn leaves are blocked by the live corn check
+   and whether the preview stays smooth on a low-end phone (drop `analyses_per_second` to 2 if not).
+2. Take 10–20 corn and 10 non-corn photos through the new camera; add the counts to the contract doc.
+3. Tune `capture_config.json` from those photos, then mark the values validated in the contract.
+4. Part B (several photos per leaf) only if approved.
 
-Related: `HANDOFF_UI_REDESIGN.md` (redesign done; ask the user before deleting it), memory notes
-`active-branch-is-develop-v2`, `local-test-backend`, `no-retraining-guided-capture`.
-Delete this file when the user confirms guided capture is merged or says they're done with it.
+Delete this file when the user says they're done with guided capture.

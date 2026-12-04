@@ -62,6 +62,8 @@ class TfliteCornLeafClassifier(
         }
     }
 
+    // Synchronized: a TFLite Interpreter is not thread-safe (see TfliteCornGate.check).
+    @Synchronized
     override fun classify(leafImage: Bitmap): DetectionResult {
         require(leafImage.width > 0 && leafImage.height > 0) { "leafImage has no pixel data" }
 

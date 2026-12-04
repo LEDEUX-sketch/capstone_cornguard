@@ -93,6 +93,37 @@ Acenas must freeze one exact transformation that matches the trained/exported mo
 
 Ligue must not implement final preprocessing until this is frozen.
 
+### Scan input: the leaf box (in-app camera, branch `feature/leaf-camera-guide`, 2026-12-04)
+
+Camera scans no longer send the whole photo to the models. The in-app camera shows a **fixed square
+box** (`assets/capture_config.json`: `box_fraction` 0.75 of the visible area's short edge, centre at
+`box_center_y` 0.47 of its height, see `ui/scan/LeafBox.kt`). The photo is cut to that box and the
+**same crop** goes to the corn gate and to the disease model; the crop is what History saves.
+Before this change the gate saw the whole photo and only the disease model saw the farmer's crop.
+
+The box is fixed on purpose: the models classify whole images and cannot locate leaves, so the app
+does not move the box itself (that would need an object-detection model and hand-boxed training data).
+
+Live checks on the box, 3 times a second, before the shutter is enabled (development values, not
+validated; `ui/scan/LeafQuality.kt`): corn gate ≥ its threshold (`require_corn_to_capture`), sharpness
+(Laplacian variance ≥ 20), steadiness (mean frame difference ≤ 14), brightness 50–220, glare
+(pixels ≥ 250) ≤ 8 %. These describe photo quality only. The shaded grid cells on screen mark
+unclear parts of the photo, never where a disease is.
+
+**Gate on the box, first check (2026-12-04, 121 local photos, `CORN LEAVES FOR TESTING`, same
+preprocessing as `TfliteCornGate`, threshold from `corn_gate_config.json`):**
+
+| Photos | Accepted as corn: whole photo | Accepted as corn: leaf box |
+|---|---|---|
+| Corn leaves (101) | 72 | 83 |
+| Not corn (20) | 0 | 0 |
+
+The gate was trained and evaluated on whole images; these numbers are a first check, not a
+validation. Repeat with photos taken through the new camera on a phone before final claims.
+Scans are camera-only on this branch (no gallery). Only the fallback, used when the in-app camera
+can't open, keeps the old input: the phone's camera app, then gate on the whole photo and disease
+model on the farmer's drag-box crop.
+
 ## Training Augmentation
 
 Training-only augmentations described in the manuscript:

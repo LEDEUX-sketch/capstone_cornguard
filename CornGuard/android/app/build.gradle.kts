@@ -143,6 +143,11 @@ dependencies {
     implementation(libs.tensorflow.lite)
     // Reads camera photo EXIF orientation so scans are classified upright (ScanImageDecoder).
     implementation(libs.androidx.exifinterface)
+    // In-app scan camera: live preview with the fixed leaf box and live checks (LeafCameraController).
+    implementation(libs.androidx.camera.core)
+    implementation(libs.androidx.camera.camera2)
+    implementation(libs.androidx.camera.lifecycle)
+    implementation(libs.androidx.camera.view)
 
     // Convex: database, auth and file storage. The AAR must be pulled with its transitive
     // dependencies (JNA for the native client core).

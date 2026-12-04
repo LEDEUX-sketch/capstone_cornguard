@@ -23,9 +23,11 @@ import java.nio.channels.FileChannel
  *   Unlike the disease model, the gate's graph starts with its own MobileNetV2 preprocessing
  *   layer, so its mode is `raw_0_255`: scaling here as well would double-apply it.
  *
- * The whole photo is resized to the input size with no centre crop, which is how the gate was
- * trained and evaluated (ml/artifacts/corn-gate-v1/gate_evaluation.md: 99.68% of corn test
- * images accepted, 99.67% of not-corn rejected at threshold 0.5).
+ * The image it is given is resized to the input size with no centre crop, which is how the gate was
+ * trained and evaluated on whole photos (ml/artifacts/corn-gate-v1/gate_evaluation.md: 99.68% of
+ * corn test images accepted, 99.67% of not-corn rejected at threshold 0.5). The in-app scan camera
+ * gives it the leaf box (a close-up of one leaf), live and at capture; that input has not been
+ * evaluated yet — see claude/09_ML_MODEL_CONTRACT.md.
  */
 class TfliteCornGate(context: Context) : CornGate {
 
@@ -70,6 +72,9 @@ class TfliteCornGate(context: Context) : CornGate {
         }
     }
 
+    // Synchronized: the scan camera's live check and the shutter can call it at the same time, and a
+    // TFLite Interpreter is not thread-safe.
+    @Synchronized
     override fun check(image: Bitmap): CornGateResult {
         require(image.width > 0 && image.height > 0) { "image has no pixel data" }
 

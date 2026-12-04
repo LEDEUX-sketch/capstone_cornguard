@@ -332,10 +332,10 @@ The sign-in screen opens from any "Sign In" button (Settings, Community, Outbrea
 **Platform:** 📱 Mobile app
 **Steps:**
 1. Tap "Open Camera". If Android asks for camera permission, tap "While using the app".
-2. Take a photo of a corn leaf (or any object) and confirm it.
-**Expected result:** The camera opens. After confirming the photo, "Analyzing Leaf…" shows with a spinner, then the result sheet slides up (see 3.5).
+2. Fill the box with a corn leaf and tap "Take photo" when it turns on (see M-SCAN-09).
+**Expected result:** The camera opens inside the app with a box in the middle ("Put one corn leaf in the box"). After the photo, "Analyzing Leaf…" shows with a spinner, then the result sheet slides up (see 3.5).
 **Explanation:** The app needs the camera to photograph leaves.
-**Error/edge cases:** Pressing Back/cancel inside the camera returns to the scan screen with no result and no error.
+**Error/edge cases:** The X button or Back closes the camera and returns to the scan screen with no result and no error.
 **Result:** ☐ Pass ☐ Fail — Notes: ____________
 
 #### M-SCAN-03 · Camera permission — deny
@@ -387,6 +387,50 @@ The sign-in screen opens from any "Sign In" button (Settings, Community, Outbrea
 2. Scan a leaf.
 **Expected result:** The result appears right away. Android also asks for location permission. Since location was not available for this scan, its location line shows "GPS unavailable" (see M-RES-03). After allowing, later scans include the location.
 **Explanation:** Location is optional. With permission, the app uses a recent position if the phone has one, otherwise it asks for a fresh GPS fix and waits at most about 8 seconds (GPS works without internet). It never asks for permission in the middle of a scan.
+**Result:** ☐ Pass ☐ Fail — Notes: ____________
+
+#### M-SCAN-09 · In-app camera: leaf box and live corn check
+**Platform:** 📱 Mobile app (real phone; the emulator camera shows a test pattern)
+**Steps:**
+1. Tap "Open Camera".
+2. Point the box at a wall or the floor.
+3. Point it at one corn leaf, close enough that the leaf fills the box, and hold still.
+**Expected result:** Step 2: hint "Point the box at a corn leaf so the leaf fills it", the box stays white and "Take photo" is greyed out. Step 3: within about a second the box turns green, the hint says "Corn leaf detected. Take the photo." and "Take photo" turns on.
+**Explanation:** The box is fixed in the middle; the farmer moves the phone, not the box. The app checks the box about 3 times a second with the on-phone corn check. It does not look for leaves by itself, and the box does not show where a disease is.
+**Error/edge cases:** A real corn leaf that stays "not corn" (write down how often) means the corn check is too strict for that photo; note the light and distance.
+**Result:** ☐ Pass ☐ Fail — Notes: ____________
+
+#### M-SCAN-10 · In-app camera: unclear squares and one hint
+**Platform:** 📱 Mobile app (real phone)
+**Steps:**
+1. With a corn leaf in the box, cover most of the lens with a finger or go to a dark room.
+2. Point the box at a sunlit, shiny leaf or a white sheet in direct sun.
+3. Move the phone quickly.
+**Expected result:** Only one hint at a time. Step 1: "Too dark. Move to better light." with dark squares shaded. Step 2: "Too bright. Move out of direct sunlight or shade the leaf." with the bright squares shaded. Step 3: "Hold still", with squares shaded while it's blurry. "Take photo" stays off until it passes; then the shading clears.
+**Explanation:** The shaded squares show which part of the photo is unclear (blurry, too dark or too bright), so the farmer knows what to fix. They describe photo quality only, never the disease.
+**Result:** ☐ Pass ☐ Fail — Notes: ____________
+
+#### M-SCAN-11 · In-app camera: the saved photo is the box
+**Platform:** 📱 Mobile app (real phone)
+**Steps:**
+1. Take a scan with M-SCAN-09.
+2. Open History and the new scan.
+**Expected result:** The saved photo shows only what was inside the box (square), not the whole camera view.
+**Explanation:** The corn check and the AI detection both run on the box, and the same box is saved.
+**Result:** ☐ Pass ☐ Fail — Notes: ____________
+
+#### M-SCAN-12 · In-app camera works offline
+**Platform:** 📱 Mobile app (real phone)
+**Steps:** 1. Turn on Airplane mode (GPS stays on). 2. Open Camera, take a scan at your farm.
+**Expected result:** The box, hints and green box work the same; the result appears and is saved in History.
+**Explanation:** All checks run on the phone.
+**Result:** ☐ Pass ☐ Fail — Notes: ____________
+
+#### M-SCAN-13 · Fallback to the phone's camera app
+**Platform:** 📱 Mobile app (phone or emulator without a usable back camera)
+**Steps:** 1. Tap "Open Camera" on a phone where the in-app camera can't open.
+**Expected result:** Message "The in-app camera isn't available on this phone, so the phone's camera app is used." The phone's camera app opens; after the photo, "Frame the leaf" appears: move the box onto one leaf and tap "Analyze leaf", as before.
+**Explanation:** Scanning never dead-ends on phones where the in-app camera fails.
 **Result:** ☐ Pass ☐ Fail — Notes: ____________
 
 ---
