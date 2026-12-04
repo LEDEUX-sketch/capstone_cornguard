@@ -2,7 +2,7 @@ import { modifyAccountCredentials } from "@convex-dev/auth/server";
 import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
-import { internalAction, internalMutation, type MutationCtx } from "./_generated/server";
+import { internalAction, internalMutation, internalQuery, type MutationCtx } from "./_generated/server";
 import { DISEASE_LABEL, isKnownBarangay } from "./outbreakAlerts";
 import { scheduleRecompute } from "./barangayStats";
 
@@ -163,8 +163,9 @@ export const sendTestAlert = internalMutation({
     if (!(diseaseCode in DISEASE_LABEL)) throw new ConvexError("Unknown disease code.");
     const now = Date.now();
     const outbreakId = await ctx.db.insert("outbreaks", {
-      barangay, municipality, diseaseCodes: [diseaseCode], status: "approved", source: "manual",
-      declaredAt: now, reviewedAt: now, message: "TEST NOTIFICATION — please ignore.",
+      // "manual" rows never count as a confirmation for the maps (outbreakAlerts.validationIndex).
+      barangay, municipality, diseaseCode, diseaseCodes: [diseaseCode], level: "severe", status: "confirmed",
+      source: "manual", declaredAt: now, reviewedAt: now, confirmedAt: now, message: "TEST NOTIFICATION — please ignore.",
     });
     await ctx.scheduler.runAfter(0, internal.outbreakAlerts.sendOutbreak, { outbreakId });
     return outbreakId;
@@ -263,5 +264,120 @@ export const seedAreaHistory = internalMutation({
     }
     for (const code of Object.keys(DISEASE_LABEL)) await scheduleRecompute(ctx, { barangay, municipality, diseaseCode: code });
     return `${barangay}, ${municipality}: removed ${removed}, added ${added} verified scans over ${weeks} week(s)`;
+  },
+});
+
+/** Seed farmer accounts for one barangay: seed-<barangay slug>-<n>@seed.cornguard.dev. */
+const seedEmail = (barangay: string, n: number) =>
+  `seed-${barangay.normalize("NFD").replace(/[^\x00-\x7f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${n}@seed.cornguard.dev`;
+const SEED_EMAIL_DOMAIN = "@seed.cornguard.dev";
+
+/**
+ * Gives a barangay a farm-based baseline for one disease on a DEV deployment: seed farmer accounts
+ * (named "Farmer n · <barangay>", no sign-in), their My Farms farms at the given pins, and one
+ * verified scan per farm at the given age. Replaces that barangay's earlier seed accounts. With
+ * `clear: true` it only removes them. Points and ages come from scripts/seed-farm-baselines.mjs,
+ * which checks every pin against the boundary file. CLI only.
+ */
+export const seedFarmBaseline = internalMutation({
+  args: {
+    barangay: v.string(),
+    municipality: v.string(),
+    diseaseCode: v.string(),
+    clear: v.optional(v.boolean()),
+    farms: v.optional(v.array(v.object({
+      farmer: v.number(), // 1-based
+      name: v.string(),
+      latitude: v.number(),
+      longitude: v.number(),
+      daysAgo: v.number(),
+    }))),
+  },
+  handler: async (ctx, { barangay, municipality, diseaseCode, clear, farms = [] }) => {
+    if (!isKnownBarangay(barangay, municipality)) throw new ConvexError("Unknown barangay / municipality.");
+    if (!(diseaseCode in DISEASE_LABEL)) throw new ConvexError("Unknown disease code.");
+
+    // Earlier seed accounts of this barangay go first (with their farms and scans).
+    let removed = 0;
+    for (let n = 1; n <= 20; n++) {
+      const u = await ctx.db.query("users").withIndex("email", (q) => q.eq("email", seedEmail(barangay, n))).unique();
+      if (u && u.email?.endsWith(SEED_EMAIL_DOMAIN)) { await deleteUser(ctx, u._id); removed++; }
+    }
+    let added = 0;
+    if (!clear) {
+      const farmers = new Map<number, Id<"users">>();
+      const DAY = 24 * 60 * 60 * 1000;
+      const now = Date.now();
+      for (const f of farms) {
+        let userId = farmers.get(f.farmer);
+        if (!userId) {
+          userId = await ctx.db.insert("users", {
+            name: `Farmer ${f.farmer} · ${barangay}`,
+            email: seedEmail(barangay, f.farmer),
+            role: "farmer",
+            accountStatus: "active",
+            barangay, municipality, province: "Bukidnon",
+            onboardingStatus: "done",
+          });
+          farmers.set(f.farmer, userId);
+        }
+        const farmId = await ctx.db.insert("farms", {
+          ownerId: userId, name: f.name, barangay, municipality, province: "Bukidnon",
+          latitude: f.latitude, longitude: f.longitude,
+        });
+        const capturedAt = now - f.daysAgo * DAY + added * 60_000;
+        await ctx.db.insert("diagnosisRecords", {
+          userId, localId: `seedbase-${capturedAt}-${added}`, farmId, diseaseCode, confidence: 0.92, capturedAt,
+          barangay, municipality, province: "Bukidnon", latitude: f.latitude, longitude: f.longitude,
+          modelVersion: "cornguard_mobilenetv2_v5", verificationStatus: "verified", source: "dev_seed",
+        });
+        added++;
+      }
+    }
+    for (const code of Object.keys(DISEASE_LABEL)) await scheduleRecompute(ctx, { barangay, municipality, diseaseCode: code });
+    return `${barangay}, ${municipality}: removed ${removed} seed farmer(s), added ${added} verified ${DISEASE_LABEL[diseaseCode]} scans`;
+  },
+});
+
+/** Dev only: keeps a sign-up code for a test-domain address (emailOtp.ts, AUTH_DEV_CODES=1). */
+export const storeAuthCode = internalMutation({
+  args: { email: v.string(), code: v.string() },
+  returns: v.null(),
+  handler: async (ctx, { email, code }) => {
+    await ctx.db.insert("devAuthCodes", { email: email.toLowerCase(), code, at: Date.now() });
+    return null;
+  },
+});
+
+/** Dev only: the newest code sent to a test address. `npx convex run devAccounts:latestAuthCode '{"email":"x@test.dev"}'` */
+export const latestAuthCode = internalQuery({
+  args: { email: v.string() },
+  returns: v.union(v.string(), v.null()),
+  handler: async (ctx, { email }) => {
+    const row = await ctx.db
+      .query("devAuthCodes")
+      .withIndex("by_email_and_at", (q) => q.eq("email", email.toLowerCase()))
+      .order("desc")
+      .first();
+    return row?.code ?? null;
+  },
+});
+
+/**
+ * Deletes one account by email (sign-in rows, profile, scans, posts, farms…), e.g. to retry a sign-up.
+ * CLI only: `npx convex run devAccounts:deleteAccount "{email:'someone@gmail.com'}"`
+ */
+export const deleteAccount = internalMutation({
+  args: { email: v.string() },
+  handler: async (ctx, { email }) => {
+    const id = email.trim().toLowerCase();
+    const account = await ctx.db
+      .query("authAccounts")
+      .withIndex("providerAndAccountId", (q) => q.eq("provider", "password").eq("providerAccountId", id))
+      .unique();
+    if (!account) return { deleted: false };
+    await deleteUser(ctx, account.userId);
+    await ctx.scheduler.runAfter(0, internal.barangayStats.recomputeAll, {});
+    return { deleted: true };
   },
 });

@@ -256,7 +256,7 @@
             android:textColor="@color/cg_text_tertiary"
             android:textSize="14sp"
             android:visibility="gone"
-            tools:text="@string/result_share_location_phone"
+            tools:text="@string/result_share_location_farm"
             tools:visibility="visible" />
 
         <com.google.android.material.progressindicator.LinearProgressIndicator

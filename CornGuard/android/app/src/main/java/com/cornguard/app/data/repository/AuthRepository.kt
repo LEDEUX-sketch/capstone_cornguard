@@ -20,6 +20,13 @@ import kotlinx.coroutines.flow.Flow
 interface AuthRepository {
     suspend fun registerWithEmail(email: String, password: String): AuthResult
     suspend fun signInWithEmail(email: String, password: String): AuthResult
+
+    /**
+     * Both calls above throw [com.cornguard.app.data.remote.convex.EmailVerificationRequiredException]
+     * when the backend emailed a 6-digit code instead (new account, or email not confirmed yet).
+     * This finishes the sign-in with that code.
+     */
+    suspend fun verifyEmailCode(email: String, code: String, isNewUser: Boolean): AuthResult
     suspend fun signOut()
     suspend fun sendPasswordReset(email: String)
 

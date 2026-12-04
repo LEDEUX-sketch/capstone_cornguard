@@ -48,6 +48,8 @@
     <color name="level_moderate_text">#1E1606</color>
     <color name="level_severe_bg">#EF6B5E</color>
     <color name="level_severe_text">#2A0E06</color>
+    <color name="level_review_bg">#8FA9C4</color>
+    <color name="level_review_text">#0E1620</color>
     <color name="level_collecting_bg">#1D2219</color>
     <color name="level_collecting_text">#C0BEB1</color>
 

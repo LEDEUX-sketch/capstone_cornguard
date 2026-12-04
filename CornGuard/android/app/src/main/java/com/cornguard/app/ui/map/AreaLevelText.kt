@@ -20,6 +20,7 @@ object AreaLevelText {
             MapAreaSummary.Level.SEVERE -> Triple(R.string.map_level_severe, R.color.level_severe_bg, R.color.level_severe_text)
             MapAreaSummary.Level.MODERATE ->
                 Triple(R.string.map_level_moderate, R.color.level_moderate_bg, R.color.level_moderate_text)
+            MapAreaSummary.Level.REVIEW -> Triple(R.string.map_level_review, R.color.level_review_bg, R.color.level_review_text)
             MapAreaSummary.Level.MILD -> Triple(R.string.map_level_mild, R.color.level_mild_bg, R.color.level_mild_text)
             MapAreaSummary.Level.COLLECTING ->
                 Triple(R.string.map_level_collecting, R.color.level_collecting_bg, R.color.level_collecting_text)
@@ -50,6 +51,7 @@ object AreaLevelText {
             )
             MapAreaSummary.Level.SEVERE -> context.getString(R.string.map_explain_severe, farms, disease)
             MapAreaSummary.Level.MODERATE -> context.getString(R.string.map_explain_moderate, farms, disease)
+            MapAreaSummary.Level.REVIEW -> context.getString(R.string.map_explain_review, farms, disease)
             else -> context.getString(R.string.map_explain_mild, farms, disease)
         }
         if (summary.level != MapAreaSummary.Level.COLLECTING) {
@@ -57,10 +59,11 @@ object AreaLevelText {
         }
         if (summary.others.isNotEmpty()) {
             parts += context.getString(R.string.map_explain_also, summary.others.joinToString(", ") { other ->
-                val level = when {
-                    other.monitoringStatus == "collecting" -> R.string.map_level_collecting
-                    other.severityTier == "severe" -> R.string.map_level_severe
-                    other.severityTier == "moderate" -> R.string.map_level_moderate
+                val level = if (other.monitoringStatus == "collecting") R.string.map_level_collecting
+                else when (MapAreaSummary.levelOf(other)) {
+                    MapAreaSummary.Level.SEVERE -> R.string.map_level_severe
+                    MapAreaSummary.Level.MODERATE -> R.string.map_level_moderate
+                    MapAreaSummary.Level.REVIEW -> R.string.map_level_review
                     else -> R.string.map_level_mild
                 }
                 context.getString(R.string.map_explain_other_item, DiseaseStyle.label(other.diseaseCode), context.getString(level))

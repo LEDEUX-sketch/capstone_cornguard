@@ -1,5 +1,5 @@
 // Outbreak heat for the admin map: colour ramp, fallback heat formula and a small Leaflet canvas
-// layer for hatching ("collecting data") and centroid glows.
+// layer for hatching ("collecting data").
 // KEEP IN SYNC with the heat section of android/app/src/main/assets/map/outbreak-map.html (same
 // ramp, same rules) and with heatIntensity in backend/convex/lib/outbreakRules.ts (same formula).
 import L from 'leaflet';
@@ -8,10 +8,11 @@ export type Theme = 'light' | 'dark';
 
 /** Fixed scale: Moderate starts at 0.5 (2× the usual level), Severe at 0.8 (3×). Never normalised. */
 export const RAMP: Record<Theme, [number, string][]> = {
-  // Mild green, Moderate yellow-brown (0.5 = 2x usual), Severe red (0.8 = 3x usual). Same level
-  // colours as TIER_COLOR (MapPage.tsx) and the app (outbreak-map.html LEVEL, values/colors.xml).
-  light: [[0, '#d9edc8'], [0.25, '#6fae54'], [0.5, '#c9962b'], [0.8, '#c62828'], [1, '#8e1414']],
-  dark: [[0, '#34502a'], [0.25, '#6aa84f'], [0.5, '#d9ae45'], [0.8, '#ef6b5e'], [1, '#ffb3a8']],
+  // Mild green, turning yellow toward Moderate (0.5 = 2x usual), then orange, red at Severe
+  // (0.8 = 3x usual), and darker red as reports keep rising past Severe (1 = twice the Severe count).
+  // Level badges keep their own TIER_COLOR (MapPage.tsx): pure yellow is unreadable as badge text.
+  light: [[0, '#6fae54'], [0.25, '#8bbf4a'], [0.5, '#f2c230'], [0.65, '#f08a24'], [0.8, '#d32f2f'], [1, '#7a0d0d']],
+  dark: [[0, '#5f9e48'], [0.25, '#86b947'], [0.5, '#e8bf3a'], [0.65, '#e8862c'], [0.8, '#e5483d'], [1, '#9b1b1b']],
 };
 export const HATCH: Record<Theme, { line: string; bg: string }> = {
   light: { line: '#a39a85', bg: '#f4efe2' },
@@ -89,23 +90,11 @@ export function areaHeat(rows: StatLike[]): AreaHeat {
   return collecting ? { collecting: true } : null;
 }
 
-// Design radii in px with the whole province ~600px wide (zoom 10); they grow half as fast as the
-// map, so the glow stays a hint around the barangay rather than looking like a new area.
-const GLOW_RADIUS = { severe: 44, moderate: 34, mild: 24 };
-const GLOW_REFERENCE_ZOOM = 10;
-const GLOW_BLUR = 9;
-const GLOW_ALPHA = 0.4;
+type HeatPath = L.Polygon & { feature?: any };
 
-type HeatPath = L.Polygon & { feature?: any; _cgCenter?: L.LatLng };
-
-/**
- * Hatching for "collecting" barangays and a soft glow at each heated barangay's centroid, drawn on
- * one canvas under the polygons. Glows are painted opaque in ascending order on an offscreen canvas
- * (where two overlap the hotter one wins: a maximum, never a sum), then blurred in one pass.
- */
+/** Hatching for "collecting" barangays, drawn on one canvas under the polygons. */
 export class HeatLayer extends L.Layer {
   private canvas!: HTMLCanvasElement;
-  private glow!: HTMLCanvasElement;
 
   constructor(
     private getLayers: () => HeatPath[],
@@ -119,7 +108,6 @@ export class HeatLayer extends L.Layer {
     if (!map.getPane('heatPane')) map.createPane('heatPane').style.zIndex = '350';
     this.canvas = L.DomUtil.create('canvas', 'cg-heat') as HTMLCanvasElement;
     this.canvas.style.pointerEvents = 'none';
-    this.glow = document.createElement('canvas');
     map.getPane('heatPane')!.appendChild(this.canvas);
     map.on('moveend zoomend resize viewreset', this.reset, this);
     map.on('zoomstart', this.hide, this);
@@ -149,7 +137,8 @@ export class HeatLayer extends L.Layer {
     const w = Math.round(size.x * ratio);
     const h = Math.round(size.y * ratio);
     if (this.canvas.width !== w || this.canvas.height !== h) {
-      [this.canvas, this.glow].forEach((c) => { c.width = w; c.height = h; });
+      this.canvas.width = w;
+      this.canvas.height = h;
       this.canvas.style.width = `${size.x}px`;
       this.canvas.style.height = `${size.y}px`;
     }
@@ -165,15 +154,11 @@ export class HeatLayer extends L.Layer {
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
     ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
     const view = map.getBounds().pad(0.2);
-    const hot: { layer: HeatPath; heat: number }[] = [];
     let pattern: CanvasPattern | null = null;
     this.getLayers().forEach((layer) => {
       const st = this.stateOf(layer);
       if (!st || !view.intersects(layer.getBounds())) return;
-      if ('heat' in st) {
-        hot.push({ layer, heat: st.heat });
-        return;
-      }
+      if ('heat' in st) return; // filled by the polygon style
       if (!pattern) pattern = ctx.createPattern(hatchTile(HATCH[theme], ratio), 'repeat');
       ctx.save();
       ctx.beginPath();
@@ -187,26 +172,6 @@ export class HeatLayer extends L.Layer {
       ctx.fill('evenodd');
       ctx.restore();
     });
-    if (hot.length === 0) return;
-    hot.sort((a, b) => a.heat - b.heat);
-    const g = this.glow.getContext('2d')!;
-    g.setTransform(ratio, 0, 0, ratio, 0, 0);
-    g.clearRect(0, 0, this.glow.width, this.glow.height);
-    const scale = Math.min(1.6, Math.pow(2, (map.getZoom() - GLOW_REFERENCE_ZOOM) / 2));
-    hot.forEach(({ layer, heat }) => {
-      const c = map.latLngToContainerPoint(centroidOf(layer));
-      const base = heat >= 0.8 ? GLOW_RADIUS.severe : heat >= 0.5 ? GLOW_RADIUS.moderate : GLOW_RADIUS.mild;
-      g.beginPath();
-      g.arc(c.x, c.y, base * scale, 0, Math.PI * 2);
-      g.fillStyle = rampColor(heat, theme);
-      g.fill();
-    });
-    ctx.save();
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.globalAlpha = GLOW_ALPHA;
-    ctx.filter = `blur(${Math.round(GLOW_BLUR * ratio)}px)`;
-    ctx.drawImage(this.glow, 0, 0);
-    ctx.restore();
   }
 }
 
@@ -240,17 +205,6 @@ function trace(ctx: CanvasRenderingContext2D, map: L.Map, layer: HeatPath) {
     });
     ctx.closePath();
   });
-}
-
-function centroidOf(layer: HeatPath): L.LatLng {
-  if (!layer._cgCenter) {
-    try {
-      layer._cgCenter = layer.getCenter();
-    } catch {
-      layer._cgCenter = layer.getBounds().getCenter();
-    }
-  }
-  return layer._cgCenter;
 }
 
 /** Intensity meter for a popup: fill to the heat, ticks at Moderate (50%) and Severe (80%). */

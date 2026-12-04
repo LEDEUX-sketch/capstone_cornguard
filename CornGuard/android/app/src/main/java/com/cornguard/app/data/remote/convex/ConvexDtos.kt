@@ -126,7 +126,11 @@ data class BarangayStatDto(
     val moderateAt: Double? = null,
     val severeAt: Double? = null,
     /** Fixed-scale map heat; null while collecting, absent from older backends. */
-    val intensity: Double? = null
+    val intensity: Double? = null,
+    /** The calculated level ([severityTier] is capped at what an admin confirmed); absent from older backends. */
+    val computedTier: String? = null,
+    /** "pending" (under admin review), "confirmed" or null. */
+    val validation: String? = null
 )
 
 @Serializable

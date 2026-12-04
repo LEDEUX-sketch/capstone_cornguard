@@ -467,7 +467,9 @@ class MapFragment : Fragment() {
                     put("barangay", s.barangay)
                     put("municipality", s.municipality)
                     put("diseaseCode", s.diseaseCode)
-                    put("severityTier", s.severityTier)
+                    put("severityTier", s.severityTier) // capped at the admin-confirmed level
+                    put("computedTier", s.computedTier)
+                    s.validation?.let { put("validation", it) } // "pending" = Under review
                     put("weightedScore", s.weightedScore)
                     put("distinctFarms", s.distinctFarms)
                     put("rawReportCount", s.rawReportCount)

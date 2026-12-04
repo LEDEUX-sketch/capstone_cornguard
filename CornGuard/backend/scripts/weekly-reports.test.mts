@@ -56,3 +56,19 @@ test("aggregateWeekly: same barangay name in two towns stays separate", () => {
   );
   assert.equal(rows.length, 2);
 });
+
+test("aggregateWeekly: counts farms, not farmers (a farmer's farms count separately)", () => {
+  const base = { barangay: "Damilag", municipality: "Manolo Fortich", diseaseCode: "common_rust", capturedAt: MON + HOUR };
+  const rows = aggregateWeekly(
+    [
+      { ...base, userId: "u1", farmId: "f1" },
+      { ...base, userId: "u1", farmId: "f2" }, // same farmer, another farm
+      { ...base, userId: "u1", farmId: "f2" }, // same farm again: counted once
+      { ...base, userId: "u2" }, // no farm: the account is the unit
+    ],
+    weekStarts(MON, 1),
+  );
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].scans, 4);
+  assert.equal(rows[0].farms, 3);
+});

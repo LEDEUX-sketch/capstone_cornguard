@@ -80,8 +80,8 @@
     <!-- My Farms on the result sheet: which farm a shared scan is filed at. -->
     <string name="result_farm_label">Which farm is this from?</string>
     <string name="result_farm_option">%1$s · %2$s</string>
-    <string name="result_farm_none">Not from a saved farm (use my Settings barangay)</string>
-    <string name="result_farm_hint">Add your farms in Settings to file scans by farm.</string>
+    <string name="result_farm_hint">Add your farm to share this report. Scanning and History work without one.</string>
+    <string name="result_share_add_farm">Add a farm to share</string>
     <!-- Shown before sharing: what sharing reveals on the Outbreak Map. -->
     <string name="result_share_location_farm">Sharing puts this report on the Outbreak Map at %1$s\'s exact location, with your name, so nearby farmers can see who reported it and how close it is.</string>
     <string name="result_share_location_phone">Sharing puts this report on the Outbreak Map at the exact spot where you scanned it, with your name, so nearby farmers can see who reported it and how close it is.</string>
@@ -152,6 +152,7 @@
     <string name="map_level_mild">Mild</string>
     <string name="map_level_moderate">Moderate</string>
     <string name="map_level_severe">Severe</string>
+    <string name="map_level_review">Under review</string>
     <string name="map_level_badge_a11y">Outbreak level: %1$s</string>
     <plurals name="map_farms">
         <item quantity="one">%d farm</item>
@@ -159,6 +160,7 @@
     </plurals>
     <string name="map_explain_severe">Potential outbreak · Severe: %1$s reported %2$s in the last 7 days.</string>
     <string name="map_explain_moderate">Disease awareness · Moderate: %1$s reported %2$s in the last 7 days.</string>
+    <string name="map_explain_review">Under review: %1$s reported %2$s in the last 7 days, more than usual. CornGuard is checking these reports and will alert you if an outbreak is confirmed.</string>
     <string name="map_explain_mild">%1$s reported %2$s in the last 7 days.</string>
     <string name="map_explain_usual">Usual for this barangay: %1$s farms a week.</string>
     <string name="map_explain_collecting">Not enough data yet: CornGuard is still learning what is normal here (%1$d of %2$d weeks, %3$d of %4$d earlier scans). %5$s reported %6$s this week.</string>
@@ -299,6 +301,16 @@
     <string name="auth_toggle_to_signin">Already have an account? Sign in</string>
     <string name="auth_skip_action">Not now</string>
     <string name="auth_error_missing_fields">Please fill in all required fields.</string>
+    <string name="auth_title_code">Check your email</string>
+    <string name="auth_code_sent">We sent a 6-digit code to %1$s. Enter it below to confirm your email. It expires in 15 minutes.</string>
+    <string name="auth_code_hint">6-digit code</string>
+    <string name="auth_code_note">Can\'t find it? Check your Spam or Promotions folder.</string>
+    <string name="auth_code_resent">A new code was sent. Use the newest email.</string>
+    <string name="auth_verify_action">Verify</string>
+    <string name="auth_resend_action">Send a new code</string>
+    <string name="auth_resend_wait">Send a new code (%1$ds)</string>
+    <string name="auth_use_other_email">Use a different email</string>
+    <string name="auth_error_bad_code">Enter the 6-digit code from the email.</string>
     <string name="auth_required_signin_cta">Sign In</string>
 
     <!-- Profile & Settings -->
@@ -310,6 +322,7 @@
     <string name="profile_farms_title">My Farms</string>
     <string name="profile_farm_name_hint">Farm name, e.g. North field</string>
     <string name="profile_add_farm_action">Add farm</string>
+    <string name="profile_farms_limit">Up to 5 farms: remove one to add another</string>
     <string name="profile_farms_empty">No farms added yet.</string>
     <string name="farm_privacy_note">Only you can see your farms. A farm\'s location is shared only with a scan you share from it.</string>
     <string name="farm_remove_action">Remove</string>

@@ -103,6 +103,8 @@ class ConvexGisRepository(
                         municipality = it.municipality,
                         diseaseCode = it.diseaseCode,
                         severityTier = it.severityTier,
+                        computedTier = it.computedTier ?: it.severityTier,
+                        validation = it.validation,
                         weightedScore = it.weightedScore,
                         distinctFarms = it.distinctFarms.toInt(),
                         rawReportCount = it.rawReportCount.toInt(),

@@ -1,4 +1,5 @@
-// Drives the automatic disease-level alerts by hand, for testing on a phone/emulator. DEV only.
+// Drives the disease-level alerts by hand, for testing on a phone/emulator. DEV only. A rise to
+// Moderate/Severe waits as "Under review" until an admin confirms it on the admin site (Outbreaks).
 //
 //   node scripts/alert-scenarios.mjs scan <account 1-8> <barangay> <municipality> [disease] [confidence]
 //       Shares one confident scan (with a photo, so it auto-verifies) as demo<account>@cornguard.app
@@ -13,7 +14,7 @@
 // Disease codes: northern_leaf_blight (default), common_rust, gray_leaf_spot.
 // Names must match the map's boundary file exactly, e.g. "Poblacion" "City of Valencia".
 // Accounts are created on first use with profile barangay Poblacion, City of Valencia.
-// Start over (wipes ALL map data and alerts on the dev deployment): npx convex run devAccounts:resetMapData
+// Start over (wipes ALL map data and alerts, INCLUDING the seeded baselines): npx convex run devAccounts:resetMapData
 
 import { ConvexHttpClient } from "convex/browser";
 import { anyApi } from "convex/server";
@@ -47,6 +48,17 @@ function pointIn(barangay, municipality) {
   return { latitude: y, longitude: x };
 }
 
+/** New accounts get an email code (emailOtp.ts). On dev (AUTH_DEV_CODES=1) codes for test domains
+ *  are stored instead of emailed: read the newest one and finish verification. */
+async function finishVerification(anon, email, result) {
+  if (result?.tokens) return result;
+  const out = execSync(`npx convex run devAccounts:latestAuthCode "${JSON.stringify({ email }).replace(/"/g, '\\"')}"`,
+    { cwd: new URL("..", import.meta.url), encoding: "utf8" });
+  const code = JSON.parse(out.trim().split(/\r?\n/).pop());
+  if (!code) throw new Error(`No dev code for ${email}: set AUTH_DEV_CODES=1 on the dev deployment.`);
+  return await anon.action(api.auth.signIn, { provider: "password", params: { email, code, flow: "email-verification" } });
+}
+
 async function session(n) {
   const anon = new ConvexHttpClient(url);
   const params = { email: emailOf(n), password: PASSWORD };
@@ -56,6 +68,7 @@ async function session(n) {
   } catch {
     result = await anon.action(api.auth.signIn, { provider: "password", params: { ...params, flow: "signUp" } });
   }
+  result = await finishVerification(anon, params.email, result);
   const client = new ConvexHttpClient(url);
   client.setAuth(result.tokens.token);
   const viewer = await client.query(api.users.viewer, {});
@@ -79,13 +92,16 @@ async function printStatus(client, barangay, municipality) {
       ? `               collecting data: ${s.historyScans} of 10 scans, since ${s.monitoringSince ? new Date(s.monitoringSince).toLocaleDateString() : "—"} (needs 4 weeks)`
       : `               ${s.monitoringStatus} baseline ${(s.baselineFarms ?? 0).toFixed(2)} farms/week over ${s.dataWeeks} week(s), ` +
         `last week ${s.lastWeekFarms}; moderate at ${s.moderateAt}, severe at ${s.severeAt} farms`);
+    if (s.validation === "pending") console.log(`               UNDER REVIEW: calculated ${s.computedTier?.toUpperCase()}, ` +
+      `waiting for an admin (Admin site > Outbreaks); no farmer is alerted until it is confirmed`);
+    else if (s.validation === "confirmed") console.log(`               confirmed by an admin (calculated ${s.computedTier?.toUpperCase()})`);
   }
   console.log(`Bordering barangays (their farmers are alerted too):\n  ${(neighbours[`${barangay}||${municipality}`] ?? [])
     .map((k) => k.replace("||", ", ")).join("\n  ")}`);
 }
 
 async function printInboxes() {
-  console.log("\nLatest notifications per demo account (alerts go out ~1 minute after a level rises):");
+  console.log("\nLatest notifications per demo account (alerts go out ~1 minute after an admin confirms an outbreak):");
   for (let n = 1; n <= 6; n++) {
     const client = await session(n);
     const inbox = (await client.query(api.notifications.mine, {}))

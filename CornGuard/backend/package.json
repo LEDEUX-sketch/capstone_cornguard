@@ -6,16 +6,18 @@
     "dev": "convex dev",
     "deploy": "convex deploy",
     "typecheck": "tsc --noEmit -p convex",
-    "test:rules": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test scripts/outbreak-rules.test.mts scripts/map-privacy.test.mts scripts/weekly-reports.test.mts"
+    "test:rules": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test scripts/outbreak-rules.test.mts scripts/map-privacy.test.mts scripts/weekly-reports.test.mts scripts/outbreak-validation.test.mts"
   },
   "dependencies": {
     "@auth/core": "^0.41.1",
     "@convex-dev/auth": "^0.0.95",
     "convex": "^1.46.0",
-    "google-auth-library": "^11.1.0"
+    "google-auth-library": "^11.1.0",
+    "nodemailer": "^7.0.9"
   },
   "devDependencies": {
     "@types/node": "^22.20.4",
+    "@types/nodemailer": "^6.4.17",
     "typescript": "^5.6.0"
   }
 }

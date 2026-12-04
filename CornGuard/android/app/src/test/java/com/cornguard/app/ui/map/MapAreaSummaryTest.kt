@@ -15,7 +15,8 @@ class MapAreaSummaryTest {
         status: String = "provisional",
         barangay: String = "Poblacion",
         intensity: Double? = null,
-        since: Long? = null
+        since: Long? = null,
+        validation: String? = null
     ) = BarangayStat(
         barangay = barangay,
         municipality = "Valencia",
@@ -27,8 +28,30 @@ class MapAreaSummaryTest {
         isActiveOutbreak = tier != "mild",
         monitoringStatus = status,
         monitoringSince = since,
-        intensity = intensity
+        intensity = intensity,
+        validation = validation
     )
+
+    @Test
+    fun pendingRiseReadsUnderReviewAndLeads() {
+        val s = MapAreaSummary.summarize(listOf(
+            stat("common_rust", farms = 6),
+            stat("gray_leaf_spot", farms = 3, validation = "pending")
+        ), "Poblacion", "Valencia", null)
+        assertEquals(Level.REVIEW, s.level)
+        assertEquals("gray_leaf_spot", s.lead?.diseaseCode)
+    }
+
+    @Test
+    fun confirmedLevelOutranksReview() {
+        val s = MapAreaSummary.summarize(listOf(
+            stat("gray_leaf_spot", farms = 3, validation = "pending"),
+            stat("common_rust", tier = "moderate", validation = "confirmed")
+        ), "Poblacion", "Valencia", null)
+        assertEquals(Level.MODERATE, s.level)
+        // A confirmed Moderate with a further rise pending still shows Moderate.
+        assertEquals(Level.MODERATE, MapAreaSummary.levelOf(stat("common_rust", tier = "moderate", validation = "pending")))
+    }
 
     @Test
     fun noRowsMeansNoReports() {

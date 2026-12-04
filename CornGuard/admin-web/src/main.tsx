@@ -8,6 +8,7 @@ import { Layout } from './components/Layout';
 import LoginPage from './pages/LoginPage';
 import DashboardPage from './pages/DashboardPage';
 import OutbreaksPage from './pages/OutbreaksPage';
+import OutbreakReviewPage from './pages/OutbreakReviewPage';
 import ModerationPage from './pages/ModerationPage';
 import UsersPage from './pages/UsersPage';
 import TreatmentGuidesPage from './pages/TreatmentGuidesPage';
@@ -30,6 +31,7 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
             <Route element={<Layout />}>
               <Route path="/" element={<DashboardPage />} />
               <Route path="/outbreaks" element={<OutbreaksPage />} />
+              <Route path="/outbreaks/:outbreakId" element={<OutbreakReviewPage />} />
               <Route path="/moderation" element={<ModerationPage />} />
               <Route path="/users" element={<UsersPage />} />
               <Route

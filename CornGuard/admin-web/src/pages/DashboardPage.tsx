@@ -9,6 +9,7 @@ type Tile = { key: string; label: string; icon: IconName; to?: string; tone?: 'w
 
 /** Things an admin should act on: highlighted when non-zero. */
 const ATTENTION: Tile[] = [
+  { key: 'outbreaksPending', label: 'Outbreaks awaiting validation', icon: 'alert', to: '/outbreaks', tone: 'danger', hint: 'Farmers are not notified until you confirm' },
   { key: 'scansUnverified', label: 'Scans awaiting review', icon: 'scan', to: '/moderation', tone: 'warning', hint: 'Verify or reject in Review' },
   { key: 'reportsOpen', label: 'Reported posts & comments', icon: 'flag', to: '/moderation', tone: 'warning', hint: 'Farmers flagged these' },
   { key: 'dataPoorClusters', label: 'Clusters without a baseline', icon: 'help', to: '/outbreaks', tone: 'warning', hint: 'Not alerted — check manually' },
@@ -16,7 +17,7 @@ const ATTENTION: Tile[] = [
 ];
 
 const OVERVIEW: Tile[] = [
-  { key: 'alertsSent', label: 'Alerts sent (14 days)', icon: 'alert', to: '/outbreaks' },
+  { key: 'outbreaksConfirmed', label: 'Confirmed outbreaks (14 days)', icon: 'alert', to: '/outbreaks' },
   { key: 'users', label: 'Users', icon: 'users', to: '/users' },
   { key: 'scans', label: 'Shared scans', icon: 'leaf' },
   { key: 'scansVerified', label: 'Verified scans', icon: 'checkCircle' },
