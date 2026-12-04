@@ -7,18 +7,13 @@ import { areaKey } from "./outbreakAlerts";
 import { areaField } from "./schema";
 import { publicLocation, publicReporterName } from "./lib/mapPrivacy";
 import { logVerification } from "./lib/verificationLog";
+import { autoVerifies } from "./lib/scanReview";
 
 /** Cap for server-side aggregation — capstone scale, same bound the Firestore version used. */
 const MAX_SCAN = 1000;
-/** Shares at or above this confidence (with a photo) are verified automatically (caps 3 rule). */
-// The model is trained with label smoothing 0.1, so its top score is about 92.5% (field photos lower).
-// At 60% the emulator test set had 110/126 scans pass with ~5% wrong; below that it is close to guessing.
-const AUTO_VERIFY_CONFIDENCE = 0.6;
 /** Anti-spam: at most this many shares per user per rolling 24 h. */
 export const MAX_SHARES_PER_DAY = 30;
 const DAY_MS = 24 * 60 * 60 * 1000;
-/** Scans older than this can still be shared, but never auto-verify (outside the outbreak window). */
-const AUTO_VERIFY_MAX_AGE_MS = 14 * DAY_MS;
 const CLOCK_SKEW_MS = 5 * 60 * 1000;
 
 async function toRecord(ctx: QueryCtx, r: Doc<"diagnosisRecords">) {
@@ -102,10 +97,11 @@ export const share = mutation({
       throw new ConvexError(`You can share up to ${MAX_SHARES_PER_DAY} scans a day. Please try again tomorrow.`);
     }
 
-    // Same rule as caps 3 — confident detections count on the heatmap immediately, the rest wait
-    // for an admin — but only with a photo (so an admin can check it) and only for recent scans.
-    const autoVerify = args.confidence >= AUTO_VERIFY_CONFIDENCE && !!args.imageId &&
-      args.capturedAt >= now - AUTO_VERIFY_MAX_AGE_MS;
+    // Confident detections with a photo (so an admin can check it) from a recent scan count on the
+    // heatmap immediately; the rest wait for an admin. The rule and its cut-off: lib/scanReview.ts.
+    const autoVerify = autoVerifies({
+      confidence: args.confidence, hasPhoto: !!args.imageId, capturedAt: args.capturedAt, sharedAt: now,
+    });
     const id = await ctx.db.insert("diagnosisRecords", {
       ...args,
       userId: user._id,
