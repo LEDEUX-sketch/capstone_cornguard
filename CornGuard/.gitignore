@@ -22,6 +22,12 @@
 *.keras
 *.h5
 
+# GIS generator: local Python env and downloaded inputs (re-fetched by the script)
+**/.venv/
+gis/**/.cache/
+**/__pycache__/
+**/.pytest_cache/
+
 # OS files
 .DS_Store
 Thumbs.db

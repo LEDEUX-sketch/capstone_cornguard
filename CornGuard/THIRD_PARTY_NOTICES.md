@@ -17,6 +17,15 @@ https://psa.gov.ph/classification/psgc/), licensed CC BY-IGO 3.0
 (http://creativecommons.org/licenses/by/3.0/igo/legalcode). The repository's scripts and maps are
 released under the MIT License ("Copyright (c) James Faeldon."; same terms as the MIT text below).
 
+## Demo farm areas: `gis/demo-farm-areas/out/` (and `bukidnon-demo-farm-areas.json` in the app and admin web)
+
+Simulated demonstration polygons (decision gate D-13), not real farms. They are placed on farmland
+from **ESA WorldCover 10 m 2021 v200** (Zanaga, D. et al., 2022, doi:10.5281/zenodo.7254221,
+https://esa-worldcover.org), licensed CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
+Attribution, as the product requests: "© ESA WorldCover project 2021 / Contains modified Copernicus
+Sentinel data (2021) processed by ESA WorldCover consortium". Barangay outlines and PSGC codes are
+the NAMRIA/PSA boundaries described above. Built by `gis/demo-farm-areas/build_demo_farm_areas.py`.
+
 ## Barangay names (and the earlier outlines)
 
 The barangay and municipality names, and the app's outlines before 2026-11-29, come from a

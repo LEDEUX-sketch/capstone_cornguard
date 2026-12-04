@@ -14,6 +14,7 @@ import type * as authMigrations from "../authMigrations.js";
 import type * as barangayNeighbors from "../barangayNeighbors.js";
 import type * as barangayStats from "../barangayStats.js";
 import type * as crons from "../crons.js";
+import type * as demoFarmAreas from "../demoFarmAreas.js";
 import type * as devAccounts from "../devAccounts.js";
 import type * as devices from "../devices.js";
 import type * as diagnosisRecords from "../diagnosisRecords.js";
@@ -50,6 +51,7 @@ declare const fullApi: ApiFromModules<{
   barangayNeighbors: typeof barangayNeighbors;
   barangayStats: typeof barangayStats;
   crons: typeof crons;
+  demoFarmAreas: typeof demoFarmAreas;
   devAccounts: typeof devAccounts;
   devices: typeof devices;
   diagnosisRecords: typeof diagnosisRecords;
