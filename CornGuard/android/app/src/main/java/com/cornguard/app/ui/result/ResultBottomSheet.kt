@@ -42,7 +42,8 @@ import java.io.File
  *
  * Offline, "Share" still files the scan under its barangay but queues it (data.sync.ShareQueue),
  * which sends it once the phone is back online; the farmer can cancel until then. Below the
- * auto-verify cut-off ([ConfidenceBand.LOW]) the sheet says it isn't sure and offers a retake.
+ * auto-verify cut-off ([ConfidenceBand.MEDIUM] and [ConfidenceBand.LOW]) the sheet says an admin
+ * checks a shared scan first; at [ConfidenceBand.LOW] it also says it isn't sure and offers a retake.
  */
 class ResultBottomSheet : CornGuardBottomSheet() {
 
@@ -168,7 +169,8 @@ class ResultBottomSheet : CornGuardBottomSheet() {
         val low = band == ConfidenceBand.LOW
         // Low confidence reads in the warning tone (the layout's green otherwise), as in the mock.
         if (low) binding.resultConfidence.setTextColor(ContextCompat.getColor(requireContext(), R.color.notice_warning_text))
-        binding.resultLowConfidence.visibility = if (low) View.VISIBLE else View.GONE
+        val reviewed = band != ConfidenceBand.HIGH
+        binding.resultLowConfidence.visibility = if (reviewed) View.VISIBLE else View.GONE
         binding.resultRetakeButton.visibility = if (low) View.VISIBLE else View.GONE
         if (low) {
             binding.resultLowConfidenceText.text = buildSpannedString {
@@ -176,6 +178,8 @@ class ResultBottomSheet : CornGuardBottomSheet() {
                 append(' ')
                 append(getString(R.string.result_low_body))
             }
+        } else if (reviewed) {
+            binding.resultLowConfidenceText.text = getString(R.string.result_medium_body)
         }
         binding.resultThumbnail.load(File(record.imageUriOrLocalPath)) { crossfade(true) }
 

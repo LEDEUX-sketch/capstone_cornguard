@@ -16,8 +16,14 @@ class ConfidenceBandTest {
     }
 
     @Test
-    fun lowMatchesTheBackendAutoVerifyCutOff() {
-        // backend/convex/diagnosisRecords.ts AUTO_VERIFY_CONFIDENCE = 0.6
-        assertEquals(0.6f, ConfidenceBand.REVIEW_BELOW)
+    fun autoVerifyMatchesTheBackendCutOff() {
+        // backend/convex/lib/scanReview.ts AUTO_VERIFY_CONFIDENCE = 0.8
+        assertEquals(0.8f, ConfidenceBand.AUTO_VERIFY_AT)
+        assertEquals(ConfidenceBand.HIGH, ConfidenceBand.of(ConfidenceBand.AUTO_VERIFY_AT))
+    }
+
+    @Test
+    fun retakeIsOfferedBelowSixtyPercent() {
+        assertEquals(0.6f, ConfidenceBand.RETAKE_BELOW)
     }
 }
