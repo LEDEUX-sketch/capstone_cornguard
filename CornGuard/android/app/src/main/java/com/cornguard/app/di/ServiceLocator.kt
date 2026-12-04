@@ -11,6 +11,7 @@ import com.cornguard.app.data.repository.CommunityRepository
 import com.cornguard.app.data.repository.DiagnosisHistoryRepository
 import com.cornguard.app.data.repository.DiagnosisSharingRepository
 import com.cornguard.app.data.repository.DiseaseReferenceRepository
+import com.cornguard.app.data.repository.FarmRepository
 import com.cornguard.app.data.repository.TreatmentGuideSync
 import com.cornguard.app.data.repository.GisRepository
 import com.cornguard.app.data.repository.NotificationRepository
@@ -25,6 +26,7 @@ import com.cornguard.app.data.repository.convex.ConvexGisRepository
 import com.cornguard.app.data.repository.convex.ConvexNotificationRepository
 import com.cornguard.app.data.repository.convex.ConvexUserFarmRepository
 import com.cornguard.app.data.repository.convex.observeTreatmentGuides
+import com.cornguard.app.data.sync.FarmSync
 import com.cornguard.app.data.sync.ShareQueue
 import com.cornguard.app.data.repository.local.LocalDiagnosisHistoryRepository
 import com.cornguard.app.data.repository.local.LocalDiseaseReferenceRepository
@@ -121,11 +123,33 @@ object ServiceLocator {
         ConvexDiagnosisSharingRepository(convexBackend.client, convexBackend.uploader)
     }
 
+    /**
+     * My Farms, kept on the phone with their GPS-walked boundaries so recording a farm and scanning
+     * at it work offline; [farmSync] uploads and downloads them when online.
+     */
+    val farmRepository: FarmRepository by lazy {
+        FarmRepository(database.farmDao()) { userFarmRepository }
+    }
+
+    private val farmSync: FarmSync by lazy {
+        FarmSync(
+            sync = { uid -> farmRepository.sync(uid) { shareQueue.kick() } },
+            localChanges = farmRepository.localChanges,
+            signedInUid = authRepository.observeAuthState().map { it?.uid },
+            online = connectivityObserver.observe(),
+        )
+    }
+
     /** Sends scans the farmer chose to share while offline, once online (data.sync.ShareQueue). */
     val shareQueue: ShareQueue by lazy {
         ShareQueue(
             history = diagnosisHistoryRepository,
-            share = { record, uid -> diagnosisSharingRepository.shareScan(record, uid, record.farmId) },
+            // A scan holds the phone's farm id; a farm still waiting to upload makes this retry later.
+            share = { record, uid ->
+                // Taken away from every farm: uploaded as the farmer's record only, with no farm.
+                val farmId = if (record.outsideFarm) null else record.farmId?.let { farmRepository.cloudIdFor(it) }
+                diagnosisSharingRepository.shareScan(record, uid, farmId)
+            },
             signedInUid = authRepository.observeAuthState().map { it?.uid },
             online = connectivityObserver.observe(),
         )
@@ -170,6 +194,8 @@ object ServiceLocator {
             .distinctUntilChanged()
             .collect { uid ->
                 if (uid == null) return@collect
+                // A farm walked on the Create Account form becomes this new account's.
+                runCatching { farmRepository.claimUnowned(uid) }
                 val ownShared = runCatching {
                     diagnosisSharingRepository.getSharedRecordsForUser(uid).map { it.recordId }
                 }.getOrDefault(emptyList())
@@ -197,6 +223,7 @@ object ServiceLocator {
             appScope.launch { runCatching { convexAuthRepository.restoreSession() } }
             appScope.launch { claimGuestScansOnSignIn() }
             shareQueue.start(appScope)
+            farmSync.start(appScope)
         }
     }
 }

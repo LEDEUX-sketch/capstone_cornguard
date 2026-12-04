@@ -66,6 +66,7 @@
                     tools:text="Confidence: 95.0%" />
 
                 <LinearLayout
+                    android:id="@+id/resultLocationRow"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="6dp"

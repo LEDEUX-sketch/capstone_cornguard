@@ -13,19 +13,10 @@ enum class AppPermission(val manifestPermissions: List<String>) {
     /** Scan Corn Leaf — camera capture. Offline core. */
     CAMERA(listOf(Manifest.permission.CAMERA)),
 
-    /** Scan Corn Leaf — gallery selection. Offline core. */
-    GALLERY(
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            listOf(Manifest.permission.READ_MEDIA_IMAGES)
-        } else {
-            listOf(Manifest.permission.READ_EXTERNAL_STORAGE)
-        }
-    ),
-
     /**
-     * Attaching approximate location to a scan/report and nearby-report/GIS queries. Online
-     * feature; denial must degrade gracefully, never block scanning
-     * (claude/04_DEVELOPMENT_RULES.md #2, #9).
+     * GPS for walking a farm boundary and stamping where each scan was taken, plus nearby-report/GIS
+     * queries. Required for a signed-in farmer's scans (every saved scan carries its place; GPS works
+     * offline); guests scan without it, and nothing of theirs is saved.
      */
     LOCATION(
         listOf(

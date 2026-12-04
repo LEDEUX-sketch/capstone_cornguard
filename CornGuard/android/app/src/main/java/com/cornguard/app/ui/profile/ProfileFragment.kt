@@ -25,8 +25,9 @@ import kotlinx.coroutines.launch
 
 /**
  * Profile & Settings (caps 3 design): profile card with an Edit Profile sheet, My Farms (private
- * farm pins, added with [FarmLocationPickerFragment]), About, and Log Out. Online-only for the
- * profile parts, with a sign-in card when signed out.
+ * farms recorded by walking their boundary with GPS in [FarmBoundaryFragment], kept on the phone and
+ * uploaded when online), About, and Log Out. Online-only for the profile parts, with a sign-in card
+ * when signed out.
  */
 class ProfileFragment : Fragment() {
 
@@ -53,7 +54,7 @@ class ProfileFragment : Fragment() {
         binding.profileEditButton.setOnClickListener {
             EditProfileBottomSheet().show(childFragmentManager, EditProfileBottomSheet.TAG)
         }
-        binding.profileAddFarmButton.setOnClickListener { findNavController().navigate(R.id.farmPickerFragment) }
+        binding.profileAddFarmButton.setOnClickListener { findNavController().navigate(R.id.farmBoundaryFragment) }
         binding.profileAboutRow.setOnClickListener { showAbout() }
         // Replays the onboarding guide; finishing it here changes nothing on the account.
         binding.profileTutorialRow.setOnClickListener {
@@ -102,16 +103,16 @@ class ProfileFragment : Fragment() {
         }
     }
 
-    /** Live list of the farmer's own farms (updates after adding one in the picker or removing one). */
+    /** Live list of the farmer's own farms from the phone (works offline; the sync keeps it current). */
     private fun observeFarms(uid: String) {
         farmsJob?.cancel()
         farmsJob = viewLifecycleOwner.lifecycleScope.launch {
-            ServiceLocator.userFarmRepository.observeFarmsForUser(uid).collect { farms ->
+            ServiceLocator.farmRepository.observeFarms(uid).collect { farms ->
                 if (_binding == null) return@collect
                 farmAdapter.submitList(farms)
                 binding.profileFarmsEmpty.visibility = if (farms.isEmpty()) View.VISIBLE else View.GONE
                 // Same cap as the backend (users.createFarm MAX_FARMS).
-                val full = farms.size >= MAX_FARMS
+                val full = farms.size >= FarmBoundaryFragment.MAX_FARMS
                 binding.profileAddFarmButton.isEnabled = !full
                 binding.profileAddFarmButton.text =
                     getString(if (full) R.string.profile_farms_limit else R.string.profile_add_farm_action)
@@ -125,8 +126,9 @@ class ProfileFragment : Fragment() {
             .setMessage(R.string.farm_remove_message)
             .setNegativeButton(android.R.string.cancel, null)
             .setPositiveButton(R.string.farm_remove_action) { _, _ ->
+                // Gone from the phone at once; removed on the server at the next sync.
                 viewLifecycleOwner.lifecycleScope.launch {
-                    val result = runCatchingCancellable { ServiceLocator.userFarmRepository.deleteFarm(farm.farmId) }
+                    val result = runCatchingCancellable { ServiceLocator.farmRepository.removeFarm(farm.farmId) }
                     if (result.isFailure && _binding != null) {
                         Snackbar.make(binding.root, R.string.farm_remove_failed, Snackbar.LENGTH_LONG).show()
                     }
@@ -162,7 +164,5 @@ class ProfileFragment : Fragment() {
 
     companion object {
         const val RESULT_PROFILE_CHANGED = "profile_changed"
-        /** Farms per account; KEEP IN SYNC with backend/convex/users.ts MAX_FARMS. */
-        private const val MAX_FARMS = 5
     }
 }

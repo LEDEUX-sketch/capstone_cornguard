@@ -13,8 +13,10 @@ import androidx.lifecycle.repeatOnLifecycle
 import androidx.navigation.fragment.findNavController
 import com.cornguard.app.R
 import com.cornguard.app.databinding.FragmentAuthBinding
+import com.cornguard.app.di.ServiceLocator
 import com.cornguard.app.location.BarangayResolver
 import com.cornguard.app.ui.common.BarangayPickerBottomSheet
+import com.cornguard.app.ui.profile.FarmBoundaryFragment
 import kotlinx.coroutines.launch
 
 /**
@@ -51,6 +53,12 @@ class AuthFragment : Fragment() {
         }
 
         binding.passwordToggle.setOnClickListener { setPasswordVisible(!passwordVisible) }
+
+        // Optional here (required later, before the first saved scan): walk the farm boundary now. It
+        // is saved on the phone without an owner and goes to this account once it signs in.
+        binding.authRecordFarmButton.setOnClickListener {
+            findNavController().navigate(R.id.farmBoundaryFragment, FarmBoundaryFragment.argsForNewAccount())
+        }
 
         // Barangay + municipality come from the boundary list as a pair (same picker as Edit
         // Profile), so a new account can't start with a mismatched area that scans then inherit.
@@ -93,6 +101,24 @@ class AuthFragment : Fragment() {
         }
 
         observeUiState()
+        observeRecordedFarms()
+    }
+
+    /** "Farm boundary recorded" once one is waiting for the new account. */
+    private fun observeRecordedFarms() {
+        viewLifecycleOwner.lifecycleScope.launch {
+            viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                ServiceLocator.farmRepository.observeUnownedCount().collect { count ->
+                    val b = _binding ?: return@collect
+                    b.authFarmStatus.text = if (count > 0) {
+                        resources.getQuantityString(R.plurals.auth_farm_recorded, count, count)
+                    } else {
+                        getString(R.string.auth_farm_optional)
+                    }
+                    b.authRecordFarmButton.setText(if (count > 0) R.string.auth_record_another_farm_action else R.string.auth_record_farm_action)
+                }
+            }
+        }
     }
 
     private fun pickArea() {
@@ -164,7 +190,7 @@ class AuthFragment : Fragment() {
         }
         binding.authToggleModeButton.isEnabled = state.resendSeconds == 0 && !state.isLoading
         binding.authSkipButton.setText(R.string.auth_use_other_email)
-        listOf(binding.displayNameInput, binding.barangayInput, binding.municipalityInput, binding.provinceInput)
+        listOf(binding.displayNameInput, binding.barangayInput, binding.municipalityInput, binding.provinceInput, binding.authFarmGroup)
             .forEach { it.visibility = View.GONE }
     }
 
@@ -184,6 +210,7 @@ class AuthFragment : Fragment() {
         binding.barangayInput.visibility = registerFieldsVisibility
         binding.municipalityInput.visibility = registerFieldsVisibility
         binding.provinceInput.visibility = registerFieldsVisibility
+        binding.authFarmGroup.visibility = registerFieldsVisibility
     }
 
     override fun onDestroyView() {

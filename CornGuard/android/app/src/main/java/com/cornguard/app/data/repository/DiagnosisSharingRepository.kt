@@ -22,6 +22,9 @@ interface DiagnosisSharingRepository {
      * Always created with verification_status="unverified" and source="ai_scan" —
      * security/firestore.rules rejects any other initial value. Returns the new cloud record id.
      *
+     * A scan with [DiagnosisRecordEntity.outsideFarm] is uploaded as the farmer's record only: the
+     * server never puts it on the map or lets it back a Community post; [farmId] must be null.
+     *
      * Does NOT touch the local record — callers are responsible for calling
      * [DiagnosisHistoryRepository.markShared] with the returned id afterward, per
      * claude/04_DEVELOPMENT_RULES.md #16 (local and cloud ids are kept separate).

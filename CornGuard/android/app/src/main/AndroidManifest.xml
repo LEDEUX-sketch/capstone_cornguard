@@ -10,15 +10,7 @@
         android:name="android.hardware.camera.autofocus"
         android:required="false" />
 
-    <!-- Gallery image selection. READ_MEDIA_IMAGES supersedes READ_EXTERNAL_STORAGE on API 33+. -->
-    <uses-permission
-        android:name="android.permission.READ_MEDIA_IMAGES"
-        android:minSdkVersion="33" />
-    <uses-permission
-        android:name="android.permission.READ_EXTERNAL_STORAGE"
-        android:maxSdkVersion="32" />
-
-    <!-- Optional scan/farm geotagging and nearby-report/GIS features (online). -->
+    <!-- Farm boundary walking and scan location (required to save a scan), nearby-report/GIS features. -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
 

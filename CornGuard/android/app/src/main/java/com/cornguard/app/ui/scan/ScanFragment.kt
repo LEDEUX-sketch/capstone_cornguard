@@ -18,41 +18,49 @@ import androidx.lifecycle.lifecycleScope
 import androidx.navigation.fragment.findNavController
 import com.cornguard.app.R
 import com.cornguard.app.data.local.db.entity.DiagnosisRecordEntity
+import com.cornguard.app.data.model.Farm
 import com.cornguard.app.databinding.FragmentScanBinding
 import com.cornguard.app.di.ServiceLocator
+import com.cornguard.app.location.GeoPoint
 import com.cornguard.app.model.CornGateResult
 import com.cornguard.app.model.DetectionResult
 import com.cornguard.app.model.ModelNotReadyException
 import com.cornguard.app.permissions.AppPermission
+import com.cornguard.app.ui.common.TimeFormat
 import com.cornguard.app.ui.common.runCatchingCancellable
 import com.cornguard.app.ui.result.ResultBottomSheet
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import java.io.File
+import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * Camera capture / gallery selection, classification, and local save. Entirely offline — never
- * touches Firebase (claude/01_MASTER_DEVELOPMENT_CONTEXT.md Project Principle). Classification
- * goes through [ServiceLocator.cornLeafClassifier] — the bundled trained TFLite model, or
+ * Camera capture, classification, and local save. Entirely offline. Classification goes through
+ * [ServiceLocator.cornLeafClassifier] — the bundled trained TFLite model, or
  * [com.cornguard.app.model.PlaceholderCornLeafClassifier] if its assets are missing, in which case
  * [ModelNotReadyException] must be surfaced honestly, never papered over with a fabricated result
  * (claude/15_CLAUDE.md Model Rule). Images are decoded via [ScanImageDecoder] (downsampled, EXIF-upright).
  * Before classification, [ServiceLocator.cornGate] rejects photos that aren't corn leaves; those
  * show a "try again" message and are not saved.
  *
+ * Photos come from the camera only (no gallery), so every saved scan has a real time and place:
+ *  - A signed-in farmer must have recorded at least one farm by walking its boundary
+ *    (FarmBoundaryFragment), and every photo needs a fresh GPS fix ([ServiceLocator.locationHelper],
+ *    GPS works offline). No fix = the photo is refused. The time is the moment the photo came back
+ *    from the camera.
+ *  - Within [NEAR_FARM_M] of a farm's boundary (fields aren't always walkable, so the farmer can stand
+ *    at the edge), the scan is filed at that farm. Farther than that, it is still analysed and kept
+ *    in History, but marked [DiagnosisRecordEntity.outsideFarm]: it isn't from their farm, so it can
+ *    never be shared or uploaded.
+ *  - A guest (signed out) can scan without any of that, but nothing is saved: the result is shown
+ *    and then gone ([ResultBottomSheet.newPreview]).
+ *
  * Frame the leaf: each photo first opens a step where the farmer moves a square box ([LeafFrameView])
  * onto one leaf. The gate still checks the whole photo (how it was trained), but only the boxed crop
  * goes to the disease model and is saved, because soil, sky and hands in the frame make the model
  * call healthy leaves diseased (ML_V5_FIELD_RETRAINING.md §9).
- *
- * A scan is filed under the farmer's Settings barangay ([ServiceLocator.profileAreaStore]) — the only
- * place a location is set; the screen shows it. The GPS fix from [ServiceLocator.locationHelper]
- * (when [AppPermission.LOCATION] is already granted) is kept only to place the map dot, and only
- * if it lies inside that barangay (decided at share time, see ResultBottomSheet). It is
- * best-effort, never requested synchronously in the save path, so a denial or missing fix never
- * blocks or delays the scan itself (claude/04_DEVELOPMENT_RULES.md #9). Every scan is saved to
- * history, then shown in [ResultBottomSheet] (caps 3 design's result sheet).
  */
 class ScanFragment : Fragment() {
 
@@ -64,6 +72,9 @@ class ScanFragment : Fragment() {
     /** The photo shown in the frame-the-leaf step; null when the step is closed. */
     private var framingPhoto: Bitmap? = null
 
+    /** When and where the photo in the frame step was taken. */
+    private var capture: Capture? = null
+
     // System Back while framing closes the step instead of leaving the Scan tab.
     private val closeFrameStepOnBack = object : OnBackPressedCallback(false) {
         override fun handleOnBackPressed() = hideFrameStep()
@@ -71,27 +82,21 @@ class ScanFragment : Fragment() {
 
     private val cameraPermissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-            if (granted) launchCamera() else showError(getString(R.string.scan_permission_denied_camera))
+            if (granted) onCameraClicked() else showError(getString(R.string.scan_permission_denied_camera))
         }
 
-    private val galleryPermissionLauncher =
-        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-            if (granted) launchGallery() else showError(getString(R.string.scan_permission_denied_gallery))
-        }
-
-    // Fired once, best-effort, after a successful detection — never awaited, never blocks saving.
+    // Signed in, location is required: every saved scan carries where it was taken.
     private val locationPermissionLauncher =
-        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { /* no-op: next scan will pick it up if granted */ }
+        // Precise location only: "approximate" can't tell which farm the photo was taken at.
+        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+            if (ServiceLocator.permissionManager.isGranted(AppPermission.LOCATION)) onCameraClicked()
+            else showError(getString(R.string.scan_location_required))
+        }
 
     private val takePictureLauncher =
         registerForActivityResult(ActivityResultContracts.TakePicture()) { success ->
             val uri = pendingCameraUri
-            if (success && uri != null) handleImageSelected(uri)
-        }
-
-    private val pickImageLauncher =
-        registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-            if (uri != null) handleImageSelected(uri)
+            if (success && uri != null) handlePhotoTaken(uri, System.currentTimeMillis())
         }
 
     override fun onCreateView(
@@ -108,7 +113,6 @@ class ScanFragment : Fragment() {
         // Scan is a bottom-bar tab: no Back arrow (the tabs and system Back navigate).
         binding.scanBackButton.visibility = View.GONE
         binding.scanCameraButton.setOnClickListener { onCameraClicked() }
-        binding.scanGalleryButton.setOnClickListener { onGalleryClicked() }
         binding.scanFrameAnalyzeButton.setOnClickListener { onAnalyzeFramed() }
         binding.scanFrameRetakeButton.setOnClickListener { hideFrameStep() }
         requireActivity().onBackPressedDispatcher.addCallback(viewLifecycleOwner, closeFrameStepOnBack)
@@ -121,44 +125,80 @@ class ScanFragment : Fragment() {
     override fun onResume() {
         super.onResume()
         renderArea()
-        // Refresh the cached Settings area when online, so a change made elsewhere shows up here.
-        val user = ServiceLocator.authRepository.getCurrentUser() ?: return
-        viewLifecycleOwner.lifecycleScope.launch {
-            runCatchingCancellable { ServiceLocator.userFarmRepository.getUserProfile(user.uid) }
-            if (_binding != null) renderArea()
-        }
     }
 
+    /** Guest mode, "record your farm first", or the farms photos are checked against. */
     private fun renderArea() {
         val user = ServiceLocator.authRepository.getCurrentUser()
-        val area = user?.let { ServiceLocator.profileAreaStore.get(it.uid) }
-        binding.scanArea.text = when {
-            area != null -> HtmlCompat.fromHtml(
-                getString(R.string.scan_area_format, area.barangay, area.municipality), HtmlCompat.FROM_HTML_MODE_LEGACY
-            )
-            user != null -> getText(R.string.scan_area_not_set)
-            else -> getText(R.string.scan_area_signed_out)
+        viewLifecycleOwner.lifecycleScope.launch {
+            val farms = user?.let { scannableFarms(it.uid) }.orEmpty()
+            val b = _binding ?: return@launch
+            val ready = user != null && farms.isNotEmpty()
+            b.scanArea.text = when {
+                user == null -> getText(R.string.scan_area_guest)
+                farms.isEmpty() -> getText(R.string.scan_area_no_farm)
+                else -> HtmlCompat.fromHtml(
+                    resources.getQuantityString(R.plurals.scan_area_farms, farms.size, NEAR_FARM_M.toInt(), farms.size),
+                    HtmlCompat.FROM_HTML_MODE_LEGACY
+                )
+            }
+            b.scanArea.setOnClickListener {
+                findNavController().navigate(
+                    when {
+                        user == null -> R.id.authFragment
+                        farms.isEmpty() -> R.id.farmBoundaryFragment
+                        else -> R.id.profileFragment
+                    }
+                )
+            }
+            val color = ContextCompat.getColor(requireContext(), if (ready || user == null) R.color.cg_accent_green else R.color.cg_warning)
+            b.scanArea.setTextColor(color)
+            TextViewCompat.setCompoundDrawableTintList(b.scanArea, ColorStateList.valueOf(color))
         }
-        val color = ContextCompat.getColor(requireContext(), if (area != null) R.color.cg_accent_green else R.color.cg_warning)
-        binding.scanArea.setTextColor(color)
-        TextViewCompat.setCompoundDrawableTintList(binding.scanArea, ColorStateList.valueOf(color))
     }
 
+    private suspend fun scannableFarms(uid: String): List<Farm> =
+        runCatchingCancellable { ServiceLocator.farmRepository.getFarms(uid) }.getOrDefault(emptyList()).filter { it.hasBoundary }
+
+    /** Checks everything a photo needs *before* opening the camera, so no photo is taken for nothing. */
     private fun onCameraClicked() {
         clearError()
+        val user = ServiceLocator.authRepository.getCurrentUser()
+        if (user == null) {
+            openCameraIfAllowed()
+            return
+        }
+        viewLifecycleOwner.lifecycleScope.launch {
+            if (scannableFarms(user.uid).isEmpty()) {
+                askToRecordFarm()
+                return@launch
+            }
+            if (!ServiceLocator.permissionManager.isGranted(AppPermission.LOCATION)) {
+                locationPermissionLauncher.launch(AppPermission.LOCATION.manifestPermissions.toTypedArray())
+                return@launch
+            }
+            if (!ServiceLocator.locationHelper.isLocationEnabled()) {
+                showError(getString(R.string.scan_location_off))
+                return@launch
+            }
+            openCameraIfAllowed()
+        }
+    }
+
+    private fun askToRecordFarm() {
+        MaterialAlertDialogBuilder(requireContext())
+            .setTitle(R.string.scan_need_farm_title)
+            .setMessage(R.string.scan_need_farm_message)
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(R.string.scan_need_farm_action) { _, _ -> findNavController().navigate(R.id.farmBoundaryFragment) }
+            .show()
+    }
+
+    private fun openCameraIfAllowed() {
         if (ServiceLocator.permissionManager.isGranted(AppPermission.CAMERA)) {
             launchCamera()
         } else {
             cameraPermissionLauncher.launch(AppPermission.CAMERA.manifestPermissions.first())
-        }
-    }
-
-    private fun onGalleryClicked() {
-        clearError()
-        if (ServiceLocator.permissionManager.isGranted(AppPermission.GALLERY)) {
-            launchGallery()
-        } else {
-            galleryPermissionLauncher.launch(AppPermission.GALLERY.manifestPermissions.first())
         }
     }
 
@@ -174,36 +214,97 @@ class ScanFragment : Fragment() {
         takePictureLauncher.launch(uri)
     }
 
-    private fun launchGallery() {
-        pickImageLauncher.launch("image/*")
-    }
-
-    private fun handleImageSelected(uri: Uri) {
+    /**
+     * Signed in: the GPS fix is taken now, as the photo comes back from the camera; no fix = refused.
+     * Then the photo is checked against the farmer's farms, and the frame step opens.
+     */
+    private fun handlePhotoTaken(uri: Uri, takenAt: Long) {
         clearError()
-        setProcessing(true)
+        val user = ServiceLocator.authRepository.getCurrentUser()
         viewLifecycleOwner.lifecycleScope.launch {
+            val taken = if (user == null) {
+                Capture(takenAt, position = null, accuracyM = null, farm = null, distanceM = null)
+            } else {
+                setProcessing(true, R.string.scan_getting_location)
+                val fix = runCatchingCancellable { ServiceLocator.locationHelper.getLastKnownLocation() }.getOrNull()
+                if (fix == null) {
+                    setProcessing(false)
+                    showError(getString(R.string.scan_no_gps))
+                    return@launch
+                }
+                val position = GeoPoint(fix.latitude, fix.longitude)
+                val nearest = ServiceLocator.farmRepository.nearestFarm(user.uid, position)
+                if (nearest == null) {
+                    // Farms were removed while the camera was open.
+                    setProcessing(false)
+                    askToRecordFarm()
+                    return@launch
+                }
+                Capture(
+                    takenAt = takenAt,
+                    position = position,
+                    accuracyM = if (fix.hasAccuracy()) fix.accuracy else null,
+                    farm = nearest.first.takeIf { nearest.second <= NEAR_FARM_M },
+                    nearestFarm = nearest.first,
+                    distanceM = nearest.second
+                )
+            }
+            setProcessing(true)
             val bitmap = withContext(Dispatchers.IO) {
                 runCatching { ScanImageDecoder.decode(requireContext().contentResolver, uri) }.getOrNull()
             }
+            setProcessing(false)
             if (bitmap == null) {
-                setProcessing(false)
                 showError(getString(R.string.scan_invalid_image))
                 return@launch
             }
-            setProcessing(false)
-            showFrameStep(bitmap)
+            capture = taken
+            showFrameStep(bitmap, taken)
         }
     }
 
-    private fun showFrameStep(photo: Bitmap) {
+    private fun showFrameStep(photo: Bitmap, taken: Capture) {
         framingPhoto = photo
         binding.scanFrameView.setImage(photo)
+        renderCaptureNotice(taken)
         binding.scanFrameStep.visibility = View.VISIBLE
         closeFrameStepOnBack.isEnabled = true
     }
 
+    private fun renderCaptureNotice(taken: Capture) {
+        val notice = binding.scanFrameNotice
+        val position = taken.position
+        if (position == null) {
+            notice.visibility = View.VISIBLE
+            notice.setText(R.string.scan_guest_notice)
+            notice.setTextColor(ContextCompat.getColor(requireContext(), R.color.cg_text_secondary))
+            return
+        }
+        val stamp = getString(
+            R.string.scan_capture_stamp,
+            TimeFormat.dateTime(taken.takenAt),
+            String.format(Locale.US, "%.5f, %.5f", position.lat, position.lng)
+        )
+        val farm = taken.farm
+        notice.visibility = View.VISIBLE
+        notice.text = if (farm != null) {
+            getString(R.string.scan_capture_at_farm, farm.farmNameOrLabel, stamp)
+        } else {
+            getString(
+                R.string.scan_capture_outside_farm,
+                taken.distanceM?.toInt() ?: 0,
+                taken.nearestFarm?.farmNameOrLabel.orEmpty(),
+                stamp
+            )
+        }
+        notice.setTextColor(
+            ContextCompat.getColor(requireContext(), if (farm != null) R.color.cg_accent_green else R.color.cg_warning)
+        )
+    }
+
     private fun hideFrameStep() {
         framingPhoto = null
+        capture = null
         binding.scanFrameView.clear()
         binding.scanFrameStep.visibility = View.GONE
         closeFrameStepOnBack.isEnabled = false
@@ -211,6 +312,7 @@ class ScanFragment : Fragment() {
 
     private fun onAnalyzeFramed() {
         val photo = framingPhoto ?: return
+        val taken = capture ?: return
         val leaf = binding.scanFrameView.cropToFrame() ?: return
         clearError()
         setProcessing(true)
@@ -236,7 +338,7 @@ class ScanFragment : Fragment() {
                         getString(R.string.scan_not_corn, (result.gate.cornProbability * 100).toInt())
                     )
                     // The saved image is the crop, so history shows what was actually analysed.
-                    is ScanOutcome.Detected -> onDetectionSuccess(leaf, result.detection)
+                    is ScanOutcome.Detected -> onDetectionSuccess(leaf, result.detection, taken)
                 }
             }
             outcome.onFailure { error ->
@@ -251,48 +353,53 @@ class ScanFragment : Fragment() {
         }
     }
 
-    private fun onDetectionSuccess(bitmap: Bitmap, result: DetectionResult) {
+    private fun onDetectionSuccess(bitmap: Bitmap, result: DetectionResult, taken: Capture) {
+        val owner = ServiceLocator.authRepository.getCurrentUser()?.uid
         viewLifecycleOwner.lifecycleScope.launch {
-            val imagePath = withContext(Dispatchers.IO) { persistImage(bitmap) }
-            val capturedAt = System.currentTimeMillis()
-            val location = captureLocationBestEffort()
-            // Filed under the Settings barangay (null when signed out or not set yet); re-checked
-            // against the live profile when the scan is shared.
-            val owner = ServiceLocator.authRepository.getCurrentUser()?.uid
-            val area = owner?.let { ServiceLocator.profileAreaStore.get(it) }
+            if (owner == null || taken.position == null) {
+                // Guest: show the result, keep nothing.
+                val previewPath = withContext(Dispatchers.IO) { persistPreviewImage(bitmap) }
+                ResultBottomSheet.newPreview(
+                    diseaseCode = result.diseaseCode,
+                    displayLabel = result.displayLabel,
+                    confidence = result.confidence,
+                    imagePath = previewPath,
+                    capturedAt = taken.takenAt,
+                    modelVersion = result.modelVersion
+                ).show(childFragmentManager, ResultBottomSheet.TAG)
+                return@launch
+            }
 
+            val imagePath = withContext(Dispatchers.IO) { persistImage(bitmap) }
+            val farm = taken.farm
+            // At a farm: filed under the farm's barangay. Away from every farm: the barangay the GPS
+            // point lies in (for the farmer's own History only; it's never shared).
+            val barangay = if (farm != null) {
+                ServiceLocator.barangayResolver.find(farm.barangay, farm.municipality)
+            } else {
+                withContext(Dispatchers.Default) {
+                    ServiceLocator.barangayResolver.resolve(taken.position.lat, taken.position.lng)
+                }
+            }
             val record = DiagnosisRecordEntity(
-                // Owner = whoever is signed in (null = guest scan, claimed by the next sign-in).
                 userId = owner,
-                farmId = null,
+                farmId = farm?.farmId,
                 diseaseCode = result.diseaseCode,
                 displayLabel = result.displayLabel,
                 confidence = result.confidence,
                 imageUriOrLocalPath = imagePath,
-                capturedAt = capturedAt,
-                latitude = location?.latitude,
-                longitude = location?.longitude,
-                barangay = area?.barangay,
-                municipality = area?.municipality,
-                province = area?.province,
-                modelVersion = result.modelVersion
+                capturedAt = taken.takenAt,
+                latitude = taken.position.lat,
+                longitude = taken.position.lng,
+                barangay = barangay?.name ?: farm?.barangay,
+                municipality = barangay?.municipality ?: farm?.municipality,
+                province = barangay?.province ?: farm?.province,
+                modelVersion = result.modelVersion,
+                outsideFarm = farm == null
             )
             val localId = ServiceLocator.diagnosisHistoryRepository.saveScan(record)
             ResultBottomSheet.newInstance(localId).show(childFragmentManager, ResultBottomSheet.TAG)
         }
-    }
-
-    /**
-     * Never requests permission synchronously — if it's not already granted, this kicks off a
-     * request for *next* time and returns null now, so a scan is never held up waiting on a
-     * permission dialog or a location fix.
-     */
-    private suspend fun captureLocationBestEffort(): android.location.Location? {
-        if (!ServiceLocator.permissionManager.isGranted(AppPermission.LOCATION)) {
-            locationPermissionLauncher.launch(AppPermission.LOCATION.manifestPermissions.toTypedArray())
-            return null
-        }
-        return runCatchingCancellable { ServiceLocator.locationHelper.getLastKnownLocation() }.getOrNull()
     }
 
     private fun persistImage(bitmap: Bitmap): String {
@@ -302,31 +409,63 @@ class ScanFragment : Fragment() {
         return file.absolutePath
     }
 
-    private fun setProcessing(processing: Boolean) {
-        binding.scanProcessingOverlay.visibility = if (processing) View.VISIBLE else View.GONE
-        binding.scanCameraButton.isEnabled = !processing
-        binding.scanGalleryButton.isEnabled = !processing
-        binding.scanFrameAnalyzeButton.isEnabled = !processing
-        binding.scanFrameRetakeButton.isEnabled = !processing
+    /** A guest's crop, for the result sheet only: one file in the cache, overwritten each time. */
+    private fun persistPreviewImage(bitmap: Bitmap): String {
+        val dir = File(requireContext().cacheDir, "scan_preview").apply { mkdirs() }
+        dir.listFiles()?.forEach { it.delete() }
+        // A new name each time, so the sheet's image loader doesn't show the previous guest scan.
+        val file = File(dir, "preview_${System.currentTimeMillis()}.jpg")
+        file.outputStream().use { out -> bitmap.compress(Bitmap.CompressFormat.JPEG, 90, out) }
+        return file.absolutePath
+    }
+
+    private fun setProcessing(processing: Boolean, messageRes: Int = R.string.scan_processing) {
+        val b = _binding ?: return
+        b.scanProcessingText.setText(messageRes)
+        b.scanProcessingOverlay.visibility = if (processing) View.VISIBLE else View.GONE
+        b.scanCameraButton.isEnabled = !processing
+        b.scanFrameAnalyzeButton.isEnabled = !processing
+        b.scanFrameRetakeButton.isEnabled = !processing
     }
 
     private fun showError(message: String) {
-        binding.scanError.visibility = View.VISIBLE
-        binding.scanError.text = message
+        val b = _binding ?: return
+        b.scanError.visibility = View.VISIBLE
+        b.scanError.text = message
     }
 
     private fun clearError() {
-        binding.scanError.visibility = View.GONE
+        _binding?.scanError?.visibility = View.GONE
     }
 
     override fun onDestroyView() {
         super.onDestroyView()
         framingPhoto = null
+        capture = null
         _binding = null
     }
+
+    /** When and where a photo was taken. [position] null = guest scan (no location needed, nothing saved). */
+    private data class Capture(
+        val takenAt: Long,
+        val position: GeoPoint?,
+        val accuracyM: Float?,
+        /** The farm it was taken at (within [NEAR_FARM_M]); null = away from every farm. */
+        val farm: Farm?,
+        val distanceM: Double?,
+        val nearestFarm: Farm? = farm,
+    )
 
     private sealed interface ScanOutcome {
         data class NotCorn(val gate: CornGateResult) : ScanOutcome
         data class Detected(val detection: DetectionResult) : ScanOutcome
+    }
+
+    companion object {
+        /**
+         * How far outside a farm's walked boundary a photo still counts as taken at that farm, in
+         * metres. Corn fields aren't always walkable, so the farmer can scan from the edge or a path.
+         */
+        const val NEAR_FARM_M = 100.0
     }
 }

@@ -22,6 +22,9 @@ export const setRecordVerification = mutation({
     const id = ctx.db.normalizeId("diagnosisRecords", recordId);
     const record = id ? await ctx.db.get(id) : null;
     if (!id || !record) throw new ConvexError("Record not found.");
+    if (status === "verified" && record.outsideFarm) {
+      throw new ConvexError("This scan was taken away from the farmer's farms. It is kept as their record only and can't go on the map.");
+    }
     if (status === "verified" && (!record.barangay.trim() || !record.municipality.trim())) {
       throw new ConvexError("This scan has no location, so it can't be placed on the map. Reject it instead.");
     }
@@ -272,7 +275,9 @@ export const stats = query({
       admins: count(users, (u) => u.role === "admin"),
       suspendedUsers: count(users, (u) => u.accountStatus === "suspended"),
       scans: records.length,
-      scansUnverified: count(records, (r) => r.verificationStatus === "unverified"),
+      // Awaiting review: outside-farm scans are record-only, never reviewed.
+      scansUnverified: count(records, (r) => r.verificationStatus === "unverified" && !r.outsideFarm),
+      scansOutsideFarm: count(records, (r) => !!r.outsideFarm),
       scansVerified: count(records, (r) => r.verificationStatus === "verified"),
       scansRejected: count(records, (r) => r.verificationStatus === "rejected"),
       posts: posts.length,
@@ -306,7 +311,9 @@ export const listRecords = query({
       : status
         ? await ctx.db.query("diagnosisRecords").withIndex("by_status", (q) => q.eq("verificationStatus", status)).order("desc").take(limit ?? 200)
         : await ctx.db.query("diagnosisRecords").order("desc").take(limit ?? 200);
-    return await Promise.all(rows.map(async (r) => {
+    // Outside-farm scans are record-only: nothing to review, so they stay out of the "unverified" queue.
+    const listed = status === "unverified" ? rows.filter((r) => !r.outsideFarm) : rows;
+    return await Promise.all(listed.map(async (r) => {
       const [user, verifier] = await Promise.all([ctx.db.get(r.userId), r.verifiedBy ? ctx.db.get(r.verifiedBy) : null]);
       return {
         recordId: r._id, userId: r.userId, userName: nameOf(user), userSuspended: user?.accountStatus === "suspended",
@@ -316,6 +323,7 @@ export const listRecords = query({
         hasLocation: r.latitude !== undefined && r.longitude !== undefined,
         capturedAt: r.capturedAt, sharedAt: r._creationTime, modelVersion: r.modelVersion,
         verifiedBy: verifier ? nameOf(verifier) : null, verifiedAt: r.verifiedAt ?? null,
+        outsideFarm: r.outsideFarm ?? false,
       };
     }));
   },
@@ -467,7 +475,7 @@ export const outbreakReview = query({
       .withIndex("by_area_disease_status_time", (q) => q.eq("barangay", barangay).eq("municipality", municipality)
         .eq("diseaseCode", diseaseCode))
       .collect())
-      .filter((r) => r.capturedAt >= since && !r.localId.startsWith("seedbase-"))
+      .filter((r) => r.capturedAt >= since && !r.localId.startsWith("seedbase-") && !r.outsideFarm)
       .sort((a, b) => b.capturedAt - a.capturedAt);
     const people = new Map<Id<"users">, Doc<"users"> | null>();
     const person = async (uid: Id<"users">) => {

@@ -114,6 +114,14 @@ export const create = mutation({
   },
   handler: async (ctx, args) => {
     const user = await requireActiveUser(ctx);
+    // A scan taken away from the farmer's farms is their record only: it can't back a Community post.
+    if (args.linkedDiagnosisRecordId) {
+      const recordId = ctx.db.normalizeId("diagnosisRecords", args.linkedDiagnosisRecordId);
+      const record = recordId ? await ctx.db.get(recordId) : null;
+      if (record?.outsideFarm) {
+        throw new ConvexError("This scan wasn't taken at your farm, so it can't be posted to the Community.");
+      }
+    }
     // Status fields and the counter are never client-supplied.
     const id = await ctx.db.insert("communityPosts", {
       ...args,

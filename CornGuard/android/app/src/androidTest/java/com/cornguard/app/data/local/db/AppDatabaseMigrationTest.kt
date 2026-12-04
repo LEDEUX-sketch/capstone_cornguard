@@ -97,6 +97,31 @@ class AppDatabaseMigrationTest {
         }
     }
 
+    @Test
+    fun migrate4To5_addsFarmsAndKeepsOldScansShareable() {
+        helper.createDatabase(TEST_DB, 4).apply {
+            execSQL(
+                "INSERT INTO diagnosis_records (diseaseCode, displayLabel, confidence, imageUriOrLocalPath, " +
+                    "capturedAt, modelVersion, sharedToCloud) " +
+                    "VALUES ('common_rust', 'Common Rust', 0.9, '/x.jpg', 1, 'cornguard_mobilenetv2_v4', 0)"
+            )
+            close()
+        }
+
+        val db = helper.runMigrationsAndValidate(TEST_DB, 5, true, AppDatabase.MIGRATION_4_5)
+
+        db.query("SELECT diseaseCode, outsideFarm FROM diagnosis_records").use {
+            it.moveToFirst()
+            assertEquals("common_rust", it.getString(0))
+            // Scans from before the farm check are not treated as taken away from a farm.
+            assertEquals(0, it.getInt(1))
+        }
+        db.query("SELECT COUNT(*) FROM farms").use {
+            it.moveToFirst()
+            assertEquals(0, it.getInt(0))
+        }
+    }
+
     private companion object {
         const val TEST_DB = "migration-test.db"
     }

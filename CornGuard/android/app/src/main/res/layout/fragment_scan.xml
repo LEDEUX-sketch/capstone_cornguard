@@ -51,7 +51,7 @@
             android:textColor="@color/cg_text_tertiary"
             android:textSize="17sp" />
 
-        <!-- Where scans are filed: the Settings barangay (the only place a location is set). -->
+        <!-- Guest mode, "record your farm first", or the farms scans are checked against. -->
         <TextView
             android:id="@+id/scanArea"
             android:layout_width="wrap_content"
@@ -66,7 +66,7 @@
             android:textSize="15sp"
             app:drawableStartCompat="@drawable/ic_location"
             app:drawableTint="@color/cg_accent_green"
-            tools:text="Lourdes, City of Valencia · Change in Settings" />
+            tools:text="Photos must be taken within 100 m of your farms (2 recorded) · My Farms" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/scanCameraButton"
@@ -77,16 +77,6 @@
             android:text="@string/scan_open_camera"
             app:cornerRadius="10dp"
             app:icon="@drawable/ic_camera" />
-
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/scanGalleryButton"
-            style="@style/Widget.CornGuard.Button.Secondary"
-            android:layout_width="264dp"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
-            android:text="@string/scan_pick_gallery"
-            app:cornerRadius="10dp"
-            app:icon="@drawable/ic_images" />
 
         <TextView
             android:id="@+id/scanError"
@@ -134,6 +124,19 @@
             android:text="@string/scan_frame_hint"
             android:textColor="@color/cg_text_secondary"
             android:textSize="15sp" />
+
+        <!-- Where the photo was taken: at which farm, or that it's away from every farm. -->
+        <TextView
+            android:id="@+id/scanFrameNotice"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:gravity="center"
+            android:textColor="@color/cg_accent_green"
+            android:textSize="14sp"
+            android:visibility="gone"
+            tools:text="Taken at North field · 8 Dec 2026, 9:41 AM · 8.15213, 125.12709"
+            tools:visibility="visible" />
 
         <com.cornguard.app.ui.scan.LeafFrameView
             android:id="@+id/scanFrameView"
@@ -185,6 +188,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="16dp"
+            android:id="@+id/scanProcessingText"
             android:text="@string/scan_processing"
             android:textColor="#FFFFFF"
             android:textSize="18sp"

@@ -71,11 +71,16 @@
         android:label="@string/profile_title"
         tools:layout="@layout/fragment_profile" />
 
-    <!-- My Farms: drop a pin for a new farm. Opened from Settings. -->
+    <!-- My Farms: walk a farm's boundary with GPS. Opened from Settings, Scan and Create Account. -->
     <fragment
-        android:id="@+id/farmPickerFragment"
-        android:name="com.cornguard.app.ui.profile.FarmLocationPickerFragment"
-        android:label="@string/farm_picker_title"
-        tools:layout="@layout/fragment_farm_picker" />
+        android:id="@+id/farmBoundaryFragment"
+        android:name="com.cornguard.app.ui.profile.FarmBoundaryFragment"
+        android:label="@string/farm_boundary_title"
+        tools:layout="@layout/fragment_farm_boundary">
+        <argument
+            android:name="forNewAccount"
+            android:defaultValue="false"
+            app:argType="boolean" />
+    </fragment>
 
 </navigation>

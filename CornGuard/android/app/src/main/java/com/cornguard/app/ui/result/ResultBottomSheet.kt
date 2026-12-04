@@ -43,6 +43,12 @@ import java.io.File
  * Offline, "Share" still files the scan under its barangay but queues it (data.sync.ShareQueue),
  * which sends it once the phone is back online; the farmer can cancel until then. Below the
  * auto-verify cut-off ([ConfidenceBand.LOW]) the sheet says it isn't sure and offers a retake.
+ *
+ * A scan taken at a farm (within ScanFragment.NEAR_FARM_M of its walked boundary) is filed at that
+ * farm, with no choice. A scan taken away from every farm ([DiagnosisRecordEntity.outsideFarm]) can't
+ * be shared to the Community / Outbreak Map; the button uploads it to the farmer's records instead
+ * (stored on the server, never on the map), queued the same way when offline. A guest scan ([newPreview]) isn't saved at all: the sheet just
+ * shows the result.
  */
 class ResultBottomSheet : CornGuardBottomSheet() {
 
@@ -50,6 +56,10 @@ class ResultBottomSheet : CornGuardBottomSheet() {
     private val binding get() = _binding!!
 
     private val localId: Long get() = requireArguments().getLong(ARG_LOCAL_ID)
+    /** Guest scan: shown from the arguments, never saved, nothing to share. */
+    private val preview: Boolean get() = requireArguments().getBoolean(ARG_PREVIEW)
+    /** Taken away from every farm: can only be uploaded to the farmer's records. */
+    private var outsideFarm = false
     private var sharedToCloud = false
     /** Waiting in the offline share queue (live from Room). */
     private var shareQueued = false
@@ -77,6 +87,10 @@ class ResultBottomSheet : CornGuardBottomSheet() {
         binding.shareCancelButton.setOnClickListener { cancelQueuedShare() }
         binding.resultRetakeButton.setOnClickListener { retake() }
         online = ServiceLocator.connectivityObserver.isCurrentlyOnline()
+        if (preview) {
+            bindPreview()
+            return
+        }
         observeShareState()
 
         viewLifecycleOwner.lifecycleScope.launch {
@@ -90,10 +104,18 @@ class ResultBottomSheet : CornGuardBottomSheet() {
             val user = ServiceLocator.authRepository.getCurrentUser() ?: return@launch
             if (record.sharedToCloud) return@launch
             runCatchingCancellable { ServiceLocator.userFarmRepository.getUserProfile(user.uid) }
-            farms = runCatchingCancellable { ServiceLocator.userFarmRepository.getFarmsForUser(user.uid) }
+            // From the phone, so this works offline too.
+            val ownFarms = runCatchingCancellable { ServiceLocator.farmRepository.getFarms(user.uid) }
                 .getOrDefault(emptyList())
+            val takenAt = record.farmId?.let { id -> ownFarms.firstOrNull { it.farmId == id || it.cloudFarmId == id } }
+            farms = when {
+                record.outsideFarm -> emptyList()
+                // Checked by GPS when the photo was taken: filed at that farm, no choice.
+                takenAt != null -> listOf(takenAt)
+                else -> ownFarms
+            }
             val last = lastFarmId(user.uid)
-            selectedFarm = farms.firstOrNull { it.farmId == last } ?: farms.firstOrNull()
+            selectedFarm = takenAt ?: farms.firstOrNull { it.farmId == last } ?: farms.firstOrNull()
             if (_binding == null) return@launch
             renderShareState() // also redraws the farm choice; the button reads "Add a farm to share" without one
             renderLocation(record)
@@ -105,23 +127,26 @@ class ResultBottomSheet : CornGuardBottomSheet() {
         val b = _binding ?: return
         val signedIn = ServiceLocator.authRepository.getCurrentUser() != null
         val open = !sharedToCloud && !shareQueued
-        val choosing = open && farms.isNotEmpty()
+        val choosing = open && farms.isNotEmpty() && !outsideFarm
         b.resultFarmLabel.visibility = if (choosing) View.VISIBLE else View.GONE
         b.resultFarmChooser.visibility = if (choosing) View.VISIBLE else View.GONE
-        b.resultFarmHint.visibility = if (open && signedIn && farms.isEmpty()) View.VISIBLE else View.GONE
+        // One farm only (the one the photo was taken at): shown, not choosable.
+        b.resultFarmChooser.isEnabled = farms.size > 1
+        b.resultFarmHint.visibility = if (open && signedIn && farms.isEmpty() && !outsideFarm) View.VISIBLE else View.GONE
         selectedFarm?.let { b.resultFarmChooser.text = "${farmLabel(it)}  \u25BE" }
         // Shared reports show on everyone's map at their farm's location: say so before sharing.
         val farm = selectedFarm
-        b.shareLocationNote.visibility = if (open && signedIn && farm != null) View.VISIBLE else View.GONE
+        b.shareLocationNote.visibility = if (open && signedIn && farm != null && !outsideFarm) View.VISIBLE else View.GONE
         if (farm != null) b.shareLocationNote.text = getString(R.string.result_share_location_farm, farm.farmNameOrLabel)
     }
 
     /** Signed in, not shared yet, and no farm to file it at: the share button adds a farm instead. */
     private fun needsFarm(): Boolean =
-        ServiceLocator.authRepository.getCurrentUser() != null && !sharedToCloud && !shareQueued && selectedFarm == null
+        ServiceLocator.authRepository.getCurrentUser() != null && !sharedToCloud && !shareQueued &&
+            !outsideFarm && selectedFarm == null
 
-    /** Opens the farm pin picker (My Farms). The scan waits in History; share it from there afterwards. */
-    private fun addFarmFirst() = navigateTo(R.id.farmPickerFragment)
+    /** Opens the farm boundary recorder (My Farms). The scan waits in History; share it from there afterwards. */
+    private fun addFarmFirst() = navigateTo(R.id.farmBoundaryFragment)
 
     private fun farmLabel(farm: Farm) = getString(R.string.result_farm_option, farm.farmNameOrLabel, farm.barangay)
 
@@ -199,7 +224,35 @@ class ResultBottomSheet : CornGuardBottomSheet() {
         sharedToCloud = record.sharedToCloud
         shareQueued = record.isShareQueued
         shareLastError = record.shareLastError
+        outsideFarm = record.outsideFarm
         renderShareState()
+    }
+
+    /** Guest scan: the result and treatment only. Nothing was saved, so there's nothing to share or file. */
+    private fun bindPreview() {
+        val args = requireArguments()
+        val record = DiagnosisRecordEntity(
+            userId = null,
+            farmId = null,
+            diseaseCode = args.getString(ARG_DISEASE_CODE).orEmpty(),
+            displayLabel = args.getString(ARG_DISPLAY_LABEL).orEmpty(),
+            confidence = args.getFloat(ARG_CONFIDENCE),
+            imageUriOrLocalPath = args.getString(ARG_IMAGE_PATH).orEmpty(),
+            capturedAt = args.getLong(ARG_CAPTURED_AT),
+            latitude = null,
+            longitude = null,
+            barangay = null,
+            municipality = null,
+            province = null,
+            modelVersion = args.getString(ARG_MODEL_VERSION).orEmpty()
+        )
+        bind(record)
+        listOf(
+            binding.resultLocationRow, binding.resultLocationSettings, binding.resultFarmLabel,
+            binding.resultFarmChooser, binding.resultFarmHint, binding.shareToCommunityButton,
+            binding.shareLocationNote, binding.shareProgress, binding.shareError, binding.shareCancelButton
+        ).forEach { it.visibility = View.GONE }
+        binding.resultSavedNote.setText(R.string.result_saved_guest)
     }
 
     /** Shared / queued / failed-retry state follows Room (the share queue updates it in the background). */
@@ -244,7 +297,17 @@ class ResultBottomSheet : CornGuardBottomSheet() {
      *  - no Settings area / signed out: an orange warning linking to Settings / sign-in.
      */
     private fun renderLocation(record: DiagnosisRecordEntity) {
+        if (preview) return
         val user = ServiceLocator.authRepository.getCurrentUser()
+        if (record.outsideFarm) {
+            val warning = ContextCompat.getColor(requireContext(), R.color.cg_warning)
+            binding.resultLocationIcon.setImageResource(R.drawable.ic_warning)
+            binding.resultLocationIcon.setColorFilter(warning)
+            binding.resultLocationStatus.setTextColor(warning)
+            binding.resultLocationStatus.setText(R.string.result_location_outside_farm)
+            binding.resultLocationSettings.visibility = View.GONE
+            return
+        }
         val farm = if (record.sharedToCloud) null else selectedFarm
         val area = when {
             record.sharedToCloud && !record.barangay.isNullOrBlank() ->
@@ -285,11 +348,15 @@ class ResultBottomSheet : CornGuardBottomSheet() {
 
     private fun renderShareState() {
         val b = _binding ?: return
+        if (preview) return
         b.shareToCommunityButton.isEnabled = !sharedToCloud && !shareQueued && !sharing
         b.shareToCommunityButton.setText(
             when {
+                outsideFarm && sharedToCloud -> R.string.result_uploaded_record_done
                 sharedToCloud -> R.string.result_shared_action_done
                 shareQueued -> R.string.result_share_queued
+                outsideFarm && !online -> R.string.result_upload_record_when_online
+                outsideFarm -> R.string.result_upload_record_action
                 needsFarm() -> R.string.result_share_add_farm
                 !online -> R.string.result_share_when_online
                 else -> R.string.result_share_action
@@ -298,6 +365,8 @@ class ResultBottomSheet : CornGuardBottomSheet() {
         b.shareCancelButton.visibility = if (shareQueued) View.VISIBLE else View.GONE
         b.resultSavedNote.setText(
             when {
+                outsideFarm && sharedToCloud -> R.string.result_saved_outside_farm_uploaded
+                outsideFarm -> R.string.result_saved_outside_farm
                 sharedToCloud -> R.string.result_saved_shared
                 shareQueued -> R.string.result_saved_waiting
                 else -> R.string.result_saved_local
@@ -328,6 +397,10 @@ class ResultBottomSheet : CornGuardBottomSheet() {
             if (record == null) {
                 setSharing(false)
                 showShareError(R.string.result_share_failed)
+                return@launch
+            }
+            if (record.outsideFarm) {
+                uploadOutsideFarmRecord(record, user.uid, sendNow)
                 return@launch
             }
             val resolver = ServiceLocator.barangayResolver
@@ -369,11 +442,17 @@ class ResultBottomSheet : CornGuardBottomSheet() {
                 queueShare(user.uid, farm?.farmId)
                 return@launch
             }
+            // A farm recorded offline uploads first (FarmSync); until then the scan waits in the queue.
+            val cloudFarmId = runCatchingCancellable { ServiceLocator.farmRepository.cloudIdFor(farm.farmId) }.getOrNull()
+            if (cloudFarmId == null) {
+                queueShare(user.uid, farm.farmId)
+                return@launch
+            }
             val result = runCatchingCancellable {
                 val cloudRecordId = ServiceLocator.diagnosisSharingRepository.shareScan(
                     record = filed,
                     ownerUserId = user.uid,
-                    farmId = farm?.farmId
+                    farmId = cloudFarmId
                 )
                 ServiceLocator.diagnosisHistoryRepository.markShared(localId, cloudRecordId)
             }
@@ -392,10 +471,40 @@ class ResultBottomSheet : CornGuardBottomSheet() {
         }
     }
 
+    /**
+     * Taken away from every farm: uploaded to the farmer's records as it is (its GPS point and the
+     * barangay it lies in), with no farm. The server keeps it off the map and out of Community.
+     */
+    private suspend fun uploadOutsideFarmRecord(record: DiagnosisRecordEntity, uid: String, sendNow: Boolean) {
+        if (record.userId != null && record.userId != uid) {
+            setSharing(false)
+            showShareError(R.string.result_share_not_owner)
+            return
+        }
+        if (record.userId == null) ServiceLocator.diagnosisHistoryRepository.assignOwner(localId, uid)
+        if (!sendNow) {
+            queueShare(uid, null)
+            return
+        }
+        val result = runCatchingCancellable {
+            val cloudRecordId = ServiceLocator.diagnosisSharingRepository.shareScan(record, uid, farmId = null)
+            ServiceLocator.diagnosisHistoryRepository.markShared(localId, cloudRecordId)
+        }
+        setSharing(false)
+        when {
+            result.isSuccess -> {
+                sharedToCloud = true
+                renderShareState()
+            }
+            !ServiceLocator.connectivityObserver.isCurrentlyOnline() -> queueShare(uid, null)
+            else -> showShareError(R.string.result_upload_record_failed)
+        }
+    }
+
     private suspend fun queueShare(uid: String, farmId: String?) {
         ServiceLocator.diagnosisHistoryRepository.queueShare(localId, System.currentTimeMillis())
         ServiceLocator.shareQueue.kick()
-        rememberFarm(uid, farmId)
+        if (farmId != null) rememberFarm(uid, farmId)
         setSharing(false)
         showShareNotice(getString(R.string.result_share_queued_notice), isError = false)
     }
@@ -428,9 +537,36 @@ class ResultBottomSheet : CornGuardBottomSheet() {
         /** The farm last chosen per account, so the next scan defaults to it. */
         private const val PREFS_LAST_FARM = "cornguard_last_farm"
         private const val ARG_LOCAL_ID = "localId"
+        private const val ARG_PREVIEW = "preview"
+        private const val ARG_DISEASE_CODE = "diseaseCode"
+        private const val ARG_DISPLAY_LABEL = "displayLabel"
+        private const val ARG_CONFIDENCE = "confidence"
+        private const val ARG_IMAGE_PATH = "imagePath"
+        private const val ARG_CAPTURED_AT = "capturedAt"
+        private const val ARG_MODEL_VERSION = "modelVersion"
 
         fun newInstance(localId: Long) = ResultBottomSheet().apply {
             arguments = bundleOf(ARG_LOCAL_ID to localId)
+        }
+
+        /** A guest's scan: shown, not saved ([imagePath] is a throwaway copy in the cache). */
+        fun newPreview(
+            diseaseCode: String,
+            displayLabel: String,
+            confidence: Float,
+            imagePath: String,
+            capturedAt: Long,
+            modelVersion: String
+        ) = ResultBottomSheet().apply {
+            arguments = bundleOf(
+                ARG_PREVIEW to true,
+                ARG_DISEASE_CODE to diseaseCode,
+                ARG_DISPLAY_LABEL to displayLabel,
+                ARG_CONFIDENCE to confidence,
+                ARG_IMAGE_PATH to imagePath,
+                ARG_CAPTURED_AT to capturedAt,
+                ARG_MODEL_VERSION to modelVersion
+            )
         }
     }
 }

@@ -43,7 +43,10 @@ class ConvexDiagnosisSharingRepository(
                 "province" to (record.province ?: ""),
                 "latitude" to record.latitude,
                 "longitude" to record.longitude,
-                "modelVersion" to record.modelVersion
+                "modelVersion" to record.modelVersion,
+                // Taken away from every farm: the server keeps it as the farmer's record only (never
+                // on the map or in Community).
+                "outsideFarm" to record.outsideFarm.takeIf { it }
             )
         )
     }

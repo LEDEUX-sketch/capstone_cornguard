@@ -78,7 +78,16 @@ export default defineSchema({
     province: v.string(),
     latitude: v.optional(v.number()),
     longitude: v.optional(v.number()),
-  }).index("by_owner", ["ownerId"]),
+    // The edge the farmer walked with GPS in the app (Start/Stop). Older pin-only farms have none.
+    boundary: v.optional(v.array(v.object({ lat: v.number(), lng: v.number() }))),
+    areaSqM: v.optional(v.number()),
+    /** When the boundary was walked (epoch ms, phone clock); it may reach the server much later. */
+    recordedAt: v.optional(v.number()),
+    /** The app's own id for the farm, so a retried offline upload never saves it twice. */
+    clientId: v.optional(v.string()),
+  })
+    .index("by_owner", ["ownerId"])
+    .index("by_owner_and_clientId", ["ownerId", "clientId"]),
 
   // Opt-in cloud copies of on-device scans.
   diagnosisRecords: defineTable({
@@ -99,6 +108,12 @@ export default defineSchema({
     verifiedBy: v.optional(v.id("users")),
     verifiedAt: v.optional(v.number()),
     source: v.string(),
+    /**
+     * Taken more than 100 m from every farm the farmer recorded (the app checks it by GPS). Kept as
+     * the farmer's record only: never verified, so never on the Outbreak Map, heatmap or alerts, and
+     * never linked to a Community post. Its barangay is where the photo was taken (may be empty).
+     */
+    outsideFarm: v.optional(v.boolean()),
   })
     .index("by_user", ["userId"])
     .index("by_user_local", ["userId", "localId"])

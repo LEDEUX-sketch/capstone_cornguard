@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+  <title>Farm boundary</title>
+  <link rel="icon" href="data:," />
+  <!--
+    My Farms boundary recorder (FarmBoundaryFragment). Same bundled Leaflet and Bukidnon boundaries as
+    outbreak-map.html. Display only: the app walks the boundary with GPS and draws it here with
+    window.setTrack(points, closed) and the farmer's position with window.setMe(lat, lng, accuracy).
+    Street tiles need internet; offline the walked line still shows over the barangay lines.
+  -->
+  <link rel="stylesheet" href="leaflet/leaflet.css" />
+  <style>
+    html, body, #map { height: 100%; margin: 0; padding: 0; }
+    .leaflet-container { background: #f4f1ea; }
+    .leaflet-touch .leaflet-bar a { width: 48px; height: 48px; line-height: 48px; font-size: 22px; }
+  </style>
+</head>
+<body>
+  <div id="map"></div>
+  <script src="leaflet/leaflet.js"></script>
+  <script>
+    const map = L.map('map', { zoomControl: true }).setView([8.0, 125.1], 9);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors' +
+        ' | Boundaries &copy; NAMRIA, PSA',
+      maxZoom: 20
+    }).addTo(map);
+
+    let track = null;
+    let me = null;
+    let meAccuracy = null;
+    // Follow the farmer until they drag the map themselves.
+    let follow = true;
+    map.on('dragstart', () => { follow = false; });
+
+    /** points: [[lat, lng], ...]; closed: draw as a filled farm shape (after Stop). */
+    window.setTrack = function (points, closed) {
+      if (track) { map.removeLayer(track); track = null; }
+      if (!points || points.length === 0) return;
+      const style = { color: '#2e7d32', weight: 4 };
+      track = closed && points.length >= 3
+        ? L.polygon(points, Object.assign({ fillColor: '#66bb6a', fillOpacity: 0.3 }, style))
+        : L.polyline(points, style);
+      track.addTo(map);
+      if (closed) map.fitBounds(track.getBounds(), { padding: [24, 24], maxZoom: 19 });
+    };
+
+    window.setMe = function (lat, lng, accuracy) {
+      const at = [lat, lng];
+      if (!me) {
+        me = L.circleMarker(at, { radius: 8, color: '#fff', weight: 3, fillColor: '#1565c0', fillOpacity: 1 }).addTo(map);
+        meAccuracy = L.circle(at, { radius: accuracy || 0, color: '#1565c0', weight: 1, fillOpacity: 0.1, interactive: false }).addTo(map);
+        map.setView(at, 18);
+      } else {
+        me.setLatLng(at);
+        meAccuracy.setLatLng(at).setRadius(accuracy || 0);
+        if (follow) map.panTo(at);
+      }
+    };
+
+    /** Start following the farmer again (Start / Start over). */
+    window.followMe = function () { follow = true; if (me) map.setView(me.getLatLng(), Math.max(map.getZoom(), 18)); };
+
+    fetch('../geo/bukidnon-barangays.json')
+      .then((r) => r.json())
+      .then((geo) => {
+        const layer = L.geoJSON(geo, {
+          style: { color: '#334155', weight: 1, fillOpacity: 0, interactive: false }
+        }).addTo(map);
+        const bounds = layer.getBounds();
+        if (bounds.isValid() && !me && !track) map.fitBounds(bounds, { padding: [8, 8] });
+      })
+      .catch((e) => console.error('Boundaries failed to load: ' + e))
+      .finally(() => { if (window.CornGuardFarmBoundary) window.CornGuardFarmBoundary.onReady(); });
+  </script>
+</body>
+</html>

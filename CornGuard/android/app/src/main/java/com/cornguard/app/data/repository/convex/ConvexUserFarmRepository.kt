@@ -11,6 +11,7 @@ import com.cornguard.app.data.remote.convex.execute
 import com.cornguard.app.data.remote.convex.observe
 import com.cornguard.app.data.remote.convex.queryOnce
 import com.cornguard.app.data.repository.UserFarmRepository
+import com.cornguard.app.location.GeoPoint
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -75,7 +76,11 @@ class ConvexUserFarmRepository(
         municipality: String,
         province: String,
         latitude: Double?,
-        longitude: Double?
+        longitude: Double?,
+        clientId: String?,
+        boundary: List<GeoPoint>?,
+        areaSqM: Double?,
+        recordedAt: Long?
     ): String = client.mutation<String>(
         "users:createFarm",
         convexArgs(
@@ -84,7 +89,11 @@ class ConvexUserFarmRepository(
             "municipality" to municipality,
             "province" to province,
             "latitude" to latitude,
-            "longitude" to longitude
+            "longitude" to longitude,
+            "clientId" to clientId,
+            "boundary" to boundary?.map { mapOf("lat" to it.lat, "lng" to it.lng) },
+            "areaSqM" to areaSqM,
+            "recordedAt" to recordedAt
         )
     )
 
@@ -113,15 +122,23 @@ class ConvexUserFarmRepository(
         )
     }
 
+    /**
+     * [Farm.farmId] is the phone's id: the [FarmDto.clientId] the farm was uploaded with, or the
+     * server id for a farm saved before boundaries (so scans that stored a server id still match).
+     */
     private fun FarmDto.toFarm() = Farm(
-        farmId = farmId,
+        farmId = clientId ?: farmId,
         ownerUserId = ownerUserId,
         farmNameOrLabel = name,
         barangay = barangay,
         municipality = municipality,
         province = province,
         latitude = latitude,
-        longitude = longitude
+        longitude = longitude,
+        boundary = boundary?.map { GeoPoint(it.lat, it.lng) },
+        areaSqM = areaSqM,
+        recordedAt = recordedAt?.toLong(),
+        cloudFarmId = farmId
     )
 
     private companion object {

@@ -2,6 +2,7 @@ package com.cornguard.app.data.repository
 
 import com.cornguard.app.data.model.Farm
 import com.cornguard.app.data.model.UserProfile
+import com.cornguard.app.location.GeoPoint
 import kotlinx.coroutines.flow.Flow
 
 /**
@@ -41,7 +42,10 @@ interface UserFarmRepository {
      */
     suspend fun updateUserProfile(uid: String, fields: Map<String, Any>)
 
-    /** Returns the new farm's id. */
+    /**
+     * Returns the new farm's id. Idempotent on [clientId]: uploading the same phone farm again
+     * returns the farm saved the first time. Called by FarmRepository's sync, not by screens.
+     */
     suspend fun createFarm(
         ownerUserId: String,
         farmNameOrLabel: String,
@@ -49,7 +53,11 @@ interface UserFarmRepository {
         municipality: String,
         province: String,
         latitude: Double?,
-        longitude: Double?
+        longitude: Double?,
+        clientId: String? = null,
+        boundary: List<GeoPoint>? = null,
+        areaSqM: Double? = null,
+        recordedAt: Long? = null
     ): String
 
     /** Removes one of the signed-in farmer's farms (owner only, enforced by the backend). */

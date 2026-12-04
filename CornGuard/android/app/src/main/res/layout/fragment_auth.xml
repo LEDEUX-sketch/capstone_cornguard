@@ -156,6 +156,33 @@
             android:inputType="none"
             android:visibility="gone" />
 
+        <!-- Optional on Create Account: walk the farm boundary now (offline OK), or later before scanning. -->
+        <LinearLayout
+            android:id="@+id/authFarmGroup"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="18dp"
+            android:orientation="vertical"
+            android:visibility="gone">
+
+            <TextView
+                android:id="@+id/authFarmStatus"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/auth_farm_optional"
+                android:textColor="@color/cg_text_secondary"
+                android:textSize="14sp" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/authRecordFarmButton"
+                style="@style/Widget.CornGuard.Button.Secondary"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="@string/auth_record_farm_action"
+                app:icon="@drawable/ic_location" />
+        </LinearLayout>
+
         <TextView
             android:id="@+id/authError"
             android:layout_width="match_parent"

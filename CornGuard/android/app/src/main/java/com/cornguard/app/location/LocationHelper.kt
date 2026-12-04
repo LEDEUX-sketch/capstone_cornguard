@@ -13,6 +13,9 @@ import androidx.core.content.getSystemService
 import androidx.core.location.LocationManagerCompat
 import androidx.core.os.CancellationSignal
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -68,6 +71,40 @@ class LocationHelper(private val appContext: Context) {
                 .filter { isRecent(it) }
                 .maxByOrNull { it.elapsedRealtimeNanos }
         }
+    }
+
+    /** Whether the phone's location setting is on (GPS can't give a fix otherwise). */
+    fun isLocationEnabled(): Boolean {
+        val manager = appContext.getSystemService<LocationManager>() ?: return false
+        return LocationManagerCompat.isLocationEnabled(manager)
+    }
+
+    /**
+     * Live GPS fixes, about one a second, for walking a farm boundary (FarmBoundaryFragment). Uses
+     * the GPS provider only: network location is far too coarse for a field edge. Works offline.
+     * GPS stays on until the collector stops.
+     */
+    @SuppressLint("MissingPermission")
+    fun gpsUpdates(): Flow<Location> = callbackFlow {
+        val manager = appContext.getSystemService<LocationManager>()
+        if (manager == null) {
+            close()
+            return@callbackFlow
+        }
+        val listener = object : LocationListener {
+            override fun onLocationChanged(location: Location) {
+                trySend(location)
+            }
+
+            @Deprecated("Deprecated in Java")
+            override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) = Unit
+            override fun onProviderEnabled(provider: String) = Unit
+            override fun onProviderDisabled(provider: String) = Unit
+        }
+        runCatching {
+            manager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1_000L, 0f, listener, Looper.getMainLooper())
+        }.onFailure { close(it) }
+        awaitClose { manager.removeUpdates(listener) }
     }
 
     @SuppressLint("MissingPermission")

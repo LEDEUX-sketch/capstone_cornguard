@@ -98,9 +98,13 @@ export const update = mutation({
 });
 
 /**
- * Saves a farm (My Farms): a pin dropped in the app plus the Bukidnon barangay it falls in (the app
- * resolves it from the bundled boundaries and sends the official names). Farms are private: only
- * their owner can list them, and a farm's location leaves the owner only with a scan they share.
+ * Saves a farm (My Farms): the edge the farmer walked with GPS in the app (Start/Stop), plus the
+ * Bukidnon barangay its middle falls in (the app resolves it from the bundled boundaries and sends
+ * the official names). `latitude`/`longitude` are that middle point. Farms are private: only their
+ * owner can list them, and a farm's location leaves the owner only with a scan they share.
+ *
+ * Boundaries are recorded offline and uploaded later, so the call is idempotent on `clientId`: a
+ * retry after a dropped connection returns the farm saved the first time.
  */
 export const createFarm = mutation({
   args: {
@@ -110,19 +114,50 @@ export const createFarm = mutation({
     province: v.string(),
     latitude: v.number(),
     longitude: v.number(),
+    clientId: v.optional(v.string()),
+    boundary: v.optional(v.array(v.object({ lat: v.number(), lng: v.number() }))),
+    areaSqM: v.optional(v.number()),
+    recordedAt: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
     const user = await requireActiveUser(ctx);
+    if (args.clientId !== undefined) {
+      const saved = await ctx.db
+        .query("farms")
+        .withIndex("by_owner_and_clientId", (q) => q.eq("ownerId", user._id).eq("clientId", args.clientId))
+        .first();
+      if (saved) return saved._id;
+    }
     const name = args.name.trim();
     if (name.length < 1 || name.length > 40) throw new ConvexError("Give the farm a name (up to 40 characters).");
     if (!isKnownBarangay(args.barangay, args.municipality)) {
       throw new ConvexError("Pick a spot inside Bukidnon: farms can only be saved on the outbreak map's area.");
     }
+    if (args.boundary !== undefined) validateBoundary(args.boundary, args.areaSqM);
     const existing = await ctx.db.query("farms").withIndex("by_owner", (q) => q.eq("ownerId", user._id)).take(MAX_FARMS);
     if (existing.length >= MAX_FARMS) throw new ConvexError(`You can save up to ${MAX_FARMS} farms.`);
     return await ctx.db.insert("farms", { ownerId: user._id, ...args, name });
   },
 });
+
+/** Most GPS points kept per boundary; the app thins a long walk down to this. KEEP IN SYNC with FarmGeometry.MAX_POINTS. */
+const MAX_BOUNDARY_POINTS = 1000;
+/** Largest farm accepted (500 ha) — anything bigger is a recording mistake. */
+const MAX_FARM_AREA_SQM = 5_000_000;
+
+function validateBoundary(boundary: { lat: number; lng: number }[], areaSqM: number | undefined) {
+  if (boundary.length < 3 || boundary.length > MAX_BOUNDARY_POINTS) {
+    throw new ConvexError("The farm boundary needs between 3 and 1000 GPS points.");
+  }
+  for (const p of boundary) {
+    if (!Number.isFinite(p.lat) || !Number.isFinite(p.lng) || Math.abs(p.lat) > 90 || Math.abs(p.lng) > 180) {
+      throw new ConvexError("The farm boundary has an invalid GPS point.");
+    }
+  }
+  if (areaSqM !== undefined && (!Number.isFinite(areaSqM) || areaSqM <= 0 || areaSqM > MAX_FARM_AREA_SQM)) {
+    throw new ConvexError("The farm boundary's area is not valid.");
+  }
+}
 
 /** Removes one of the caller's farms. Scans already shared from it keep their location. */
 export const deleteFarm = mutation({
@@ -155,6 +190,10 @@ export const farmsForUser = query({
       province: f.province,
       latitude: f.latitude ?? null,
       longitude: f.longitude ?? null,
+      boundary: f.boundary ?? null,
+      areaSqM: f.areaSqM ?? null,
+      recordedAt: f.recordedAt ?? null,
+      clientId: f.clientId ?? null,
     }));
   },
 });

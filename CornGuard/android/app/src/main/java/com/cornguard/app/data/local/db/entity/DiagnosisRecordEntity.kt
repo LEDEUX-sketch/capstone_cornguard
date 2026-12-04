@@ -1,5 +1,6 @@
 package com.cornguard.app.data.local.db.entity
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 
@@ -20,7 +21,11 @@ data class DiagnosisRecordEntity(
     /** Nullable: a scan can be performed before/without a cloud identity being available. */
     val userId: String?,
 
-    /** Nullable until the Farm entity's cardinality is approved (D-03). */
+    /**
+     * The farm (FarmEntity.localId) the photo was taken at — inside its walked boundary or within
+     * ScanFragment.NEAR_FARM_M of it. Older scans may hold the server's farm id instead (also
+     * resolved by FarmRepository.cloudIdFor). Null = taken away from every farm, or a legacy scan.
+     */
     val farmId: String?,
 
     val diseaseCode: String,
@@ -54,7 +59,15 @@ data class DiagnosisRecordEntity(
     val shareQueuedAt: Long? = null,
 
     /** Why the last automatic share attempt failed (shown on the result sheet); null = none yet. */
-    val shareLastError: String? = null
+    val shareLastError: String? = null,
+
+    /**
+     * Taken farther than ScanFragment.NEAR_FARM_M from every farm the farmer recorded. It can be
+     * uploaded as the farmer's own record, but never shared to the Community / Outbreak Map: it isn't
+     * from their farm (the server enforces this too).
+     */
+    @ColumnInfo(defaultValue = "0")
+    val outsideFarm: Boolean = false
 ) {
     /** Waiting in the offline share queue. */
     val isShareQueued: Boolean get() = shareQueuedAt != null && !sharedToCloud

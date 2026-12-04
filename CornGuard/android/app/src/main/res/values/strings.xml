@@ -36,24 +36,36 @@
     <!-- Scan -->
     <string name="scan_title">Scan Corn Leaf</string>
     <string name="scan_ready_title">Ready to scan</string>
-    <string name="scan_ready_subtitle">Take a close photo of one leaf, or choose one from the gallery</string>
+    <string name="scan_ready_subtitle">Take a close photo of one leaf with the camera</string>
     <!-- Frame-the-leaf step: only the boxed part is analysed (ML_V5_FIELD_RETRAINING.md §9). -->
     <string name="scan_frame_title">Frame the leaf</string>
     <string name="scan_frame_hint">Move the box onto one leaf. Drag a corner or pinch to resize it.
         Keep soil, sky and hands out of the box.</string>
     <string name="scan_frame_analyze">Analyze leaf</string>
-    <string name="scan_frame_retake">Choose another photo</string>
+    <string name="scan_frame_retake">Take another photo</string>
     <string name="scan_frame_image_description">Your photo with a box over the part to analyze</string>
-    <string name="scan_area_format">Scans filed under %1$s, %2$s, or a farm you pick when sharing · &lt;u&gt;Change in Settings&lt;/u&gt;</string>
-    <string name="scan_area_not_set"><u>Set your barangay in Settings</u> to share scans to the Outbreak Map</string>
-    <string name="scan_area_signed_out"><u>Sign in</u> to share scans to the Outbreak Map</string>
     <string name="scan_open_camera">Open Camera</string>
-    <string name="scan_pick_gallery">Pick from Gallery</string>
+    <string name="scan_area_guest">Guest mode: results aren\'t saved. <u>Sign in</u> to keep and share your scans</string>
+    <string name="scan_area_no_farm"><u>Record your farm boundary</u> to start scanning</string>
+    <plurals name="scan_area_farms">
+        <item quantity="one">Photos are checked against your farm (within %1$d m) · &lt;u&gt;My Farms&lt;/u&gt;</item>
+        <item quantity="other">Photos are checked against your %2$d farms (within %1$d m) · &lt;u&gt;My Farms&lt;/u&gt;</item>
+    </plurals>
+    <string name="scan_need_farm_title">Record your farm first</string>
+    <string name="scan_need_farm_message">Before scanning, walk around the edge of your farm with the app so it knows where your farm is. It works without internet. Photos you take within 100 m of your farm can be shared to the Outbreak Map.</string>
+    <string name="scan_need_farm_action">Record farm</string>
+    <string name="scan_location_required">Allow precise location to scan. Every saved scan records where the photo was taken.</string>
+    <string name="scan_location_off">Turn on location (GPS) in your phone\'s settings to scan.</string>
+    <string name="scan_getting_location">Getting your GPS location…</string>
+    <string name="scan_no_gps">Couldn\'t get your GPS location, so the photo wasn\'t used. Go outdoors with a clear view of the sky, make sure location is on, and take the photo again.</string>
+    <string name="scan_capture_stamp">%1$s · %2$s</string>
+    <string name="scan_capture_at_farm">Taken at %1$s · %2$s</string>
+    <string name="scan_capture_outside_farm">%1$d m from your nearest farm (%2$s). You can upload it to your records, but it can\'t be shared to the Community. · %3$s</string>
+    <string name="scan_guest_notice">Guest mode: this result won\'t be saved.</string>
     <string name="scan_processing">Analyzing Leaf…</string>
     <string name="scan_model_not_ready">The disease-detection model is not available on this
         build. Detection cannot run until it is integrated.</string>
     <string name="scan_permission_denied_camera">Camera permission is needed to take a photo.</string>
-    <string name="scan_permission_denied_gallery">Gallery permission is needed to choose a photo.</string>
     <string name="scan_invalid_image">That photo couldn\'t be read. Please try another one.</string>
     <string name="scan_not_corn">This doesn\'t look like a corn leaf (corn match: %1$d%%). Nothing
         was saved. Try again with a close, clear photo of one corn leaf.</string>
@@ -80,8 +92,8 @@
     <!-- My Farms on the result sheet: which farm a shared scan is filed at. -->
     <string name="result_farm_label">Which farm is this from?</string>
     <string name="result_farm_option">%1$s · %2$s</string>
-    <string name="result_farm_hint">Add your farm to share this report. Scanning and History work without one.</string>
-    <string name="result_share_add_farm">Add a farm to share</string>
+    <string name="result_farm_hint">Record your farm boundary to share this report.</string>
+    <string name="result_share_add_farm">Record a farm to share</string>
     <!-- Shown before sharing: what sharing reveals on the Outbreak Map. -->
     <string name="result_share_location_farm">Sharing puts this report on the Outbreak Map at %1$s\'s exact location, with your name, so nearby farmers can see who reported it and how close it is.</string>
     <string name="result_share_location_phone">Sharing puts this report on the Outbreak Map at the exact spot where you scanned it, with your name, so nearby farmers can see who reported it and how close it is.</string>
@@ -211,7 +223,7 @@
     <string name="onboarding_02_title">Getting around</string>
     <string name="onboarding_02_body">① Your last scan is always one tap away. ② The tabs at the bottom take you to Home, the Outbreak Map, Scan, the Community feed and your History. If you lose internet, a banner tells you what still works.</string>
     <string name="onboarding_03_title">Take or choose a photo</string>
-    <string name="onboarding_03_body">② Take a close photo of one sick leaf, or pick one from your gallery. ① shows which barangay your scans are filed under. Tap Change in Settings to change it.</string>
+    <string name="onboarding_03_body">② Take a close photo of one sick leaf with the camera. ① shows the farms your photos are checked against: record your farm boundary first, then take photos at or near your farm (within 100 m).</string>
     <string name="onboarding_04_title">Frame the leaf</string>
     <string name="onboarding_04_body">① Move the box onto one leaf: drag it, drag a corner, or pinch to resize. Keep soil, sky and hands out of the box. Then tap ② Analyze leaf, or ③ choose another photo.</string>
     <string name="onboarding_05_title">See the result</string>
@@ -295,6 +307,13 @@
     <string name="auth_barangay_hint">Barangay</string>
     <string name="auth_municipality_hint">Municipality / City</string>
     <string name="auth_province_hint">Province</string>
+    <string name="auth_farm_optional">Optional: record your farm boundary now by walking its edge with GPS. You can also do it later, but you need it before your first scan.</string>
+    <string name="auth_record_farm_action">Record farm boundary</string>
+    <string name="auth_record_another_farm_action">Record another farm</string>
+    <plurals name="auth_farm_recorded">
+        <item quantity="one">Farm boundary recorded. It will be added to your account when you finish.</item>
+        <item quantity="other">%1$d farm boundaries recorded. They will be added to your account when you finish.</item>
+    </plurals>
     <string name="auth_signin_action">Sign In</string>
     <string name="auth_register_action">Create Account</string>
     <string name="auth_toggle_to_register">New here? Create an account</string>
@@ -325,19 +344,40 @@
     <string name="profile_farms_limit">Up to 5 farms: remove one to add another</string>
     <string name="profile_farms_empty">No farms added yet.</string>
     <string name="farm_privacy_note">Only you can see your farms. A farm\'s location is shared only with a scan you share from it.</string>
+    <string name="farm_area_hectares">%1$s ha</string>
+    <string name="farm_no_boundary">no boundary: record a new farm to scan here</string>
+    <string name="farm_waiting_upload">waiting for internet to upload</string>
+    <string name="farm_boundary_title">Record farm boundary</string>
+    <string name="farm_boundary_instructions_ready">Stand at one corner of your farm and tap Start. Walk along the whole edge, then tap Stop when you\'re back where you started. Keep the app open while you walk. No internet needed.</string>
+    <string name="farm_boundary_instructions_recording">Walk along the edge of your farm. Tap Stop when you\'re back at the starting point.</string>
+    <string name="farm_boundary_instructions_stopped">Check the green shape on the map. Name your farm and save it, or tap Start over.</string>
+    <string name="farm_boundary_stats">%1$d points · %2$d m walked · %3$s ha</string>
+    <string name="farm_boundary_gps_waiting">GPS: waiting for a signal…</string>
+    <string name="farm_boundary_gps_good">GPS: good (±%1$d m)</string>
+    <string name="farm_boundary_gps_weak">GPS: weak (±%1$d m). Points are skipped until it improves. Move to open sky.</string>
+    <string name="farm_boundary_gps_off">GPS: stopped</string>
+    <string name="farm_boundary_gps_failed">GPS isn\'t available. Turn on location and try again.</string>
+    <string name="farm_boundary_start">Start</string>
+    <string name="farm_boundary_stop">Stop</string>
+    <string name="farm_boundary_save">Save farm</string>
+    <string name="farm_boundary_restart">Start over</string>
+    <string name="farm_boundary_location_denied">Allow precise location to record your farm\'s boundary.</string>
+    <string name="farm_boundary_location_off">Turn on location (GPS) in your phone\'s settings, then tap Start.</string>
+    <string name="farm_boundary_too_few">Too few GPS points were recorded. Tap Start over and walk the whole edge before tapping Stop.</string>
+    <string name="farm_boundary_too_small">The shape is too small to be a farm. Tap Start over and walk the whole edge.</string>
+    <string name="farm_boundary_too_large">The shape is larger than 500 ha. Tap Start over and walk only your farm\'s edge.</string>
+    <string name="farm_boundary_outside">This farm is outside Bukidnon. Farms can only be saved inside the Outbreak Map\'s area.</string>
+    <string name="farm_boundary_save_failed">Couldn\'t save the farm. Please try again.</string>
+    <string name="farm_boundary_gap_note">You stopped %1$d m from where you started. The app closes the shape with a straight line. Tap Start over if that cuts off part of your farm.</string>
+    <string name="farm_boundary_leave_title">Discard this boundary?</string>
+    <string name="farm_boundary_leave_message">The points you walked will be lost.</string>
+    <string name="farm_boundary_keep_walking">Keep it</string>
+    <string name="farm_boundary_discard">Discard</string>
     <string name="farm_remove_action">Remove</string>
     <string name="farm_remove_title">Remove %1$s?</string>
-    <string name="farm_remove_message">Scans you already shared from this farm stay on the map.</string>
-    <string name="farm_remove_failed">Couldn\'t remove the farm. Check your connection and try again.</string>
+    <string name="farm_remove_message">Scans you already shared from this farm stay on the map. New photos must be taken near another recorded farm.</string>
+    <string name="farm_remove_failed">Couldn\'t remove the farm. Please try again.</string>
     <!-- Farm pin picker (FarmLocationPickerFragment). -->
-    <string name="farm_picker_title">Add a farm</string>
-    <string name="farm_picker_no_pin">Tap the map where your farm is</string>
-    <string name="farm_picker_outside">Outside Bukidnon. Pick a spot inside the map\'s boundaries.</string>
-    <string name="farm_picker_use_location">Use my location</string>
-    <string name="farm_picker_save">Save farm</string>
-    <string name="farm_picker_location_denied">Allow location access to use your current location, or tap the map instead.</string>
-    <string name="farm_picker_location_unavailable">Couldn\'t get your location. Turn on location, or tap the map instead.</string>
-    <string name="farm_picker_save_failed">Couldn\'t save the farm. Check your connection and try again.</string>
     <string name="profile_other_title">Other</string>
     <string name="profile_about">About CornGuard</string>
     <string name="profile_about_message">CornGuard %1$s\nDisease model: %2$s\n\nDetects corn leaf diseases on your phone, even offline, and connects you with farmers near you.</string>
@@ -380,6 +420,14 @@
     <string name="result_low_title">Not sure.</string>
     <string name="result_low_body">Retake the photo closer to one leaf, in good light. If you share this, an admin checks it before it counts on the map.</string>
     <string name="result_retake">Retake photo</string>
+    <string name="result_saved_guest">Not saved: you\'re not signed in. Sign in to keep your scans in History.</string>
+    <string name="result_saved_outside_farm">Saved on this phone · taken away from your farms, so it can\'t be shared to the Community or the map</string>
+    <string name="result_location_outside_farm">Taken more than 100 m from your farms</string>
+    <string name="result_upload_record_action">Upload to my records</string>
+    <string name="result_upload_record_when_online">Upload to my records when online</string>
+    <string name="result_uploaded_record_done">Uploaded to my records</string>
+    <string name="result_upload_record_failed">Couldn\'t upload the scan. Please try again.</string>
+    <string name="result_saved_outside_farm_uploaded">Uploaded to your records only · not on the map or in Community (not taken at your farm)</string>
     <string name="result_saved_local">Saved on this phone · not shared</string>
     <string name="result_saved_waiting">Saved on this phone · waiting for internet to share</string>
     <string name="result_saved_shared">Saved on this phone · shared</string>

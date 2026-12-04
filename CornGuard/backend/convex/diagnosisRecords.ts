@@ -36,6 +36,7 @@ async function toRecord(ctx: QueryCtx, r: Doc<"diagnosisRecords">) {
     modelVersion: r.modelVersion,
     verificationStatus: r.verificationStatus,
     source: r.source,
+    outsideFarm: r.outsideFarm ?? false,
   };
 }
 
@@ -43,6 +44,10 @@ async function toRecord(ctx: QueryCtx, r: Doc<"diagnosisRecords">) {
  * Shares one on-device scan to the cloud. Idempotent per (user, localId, capturedAt), so a retried
  * share after a dropped connection returns the existing record instead of duplicating it. The capture
  * time is part of the key because local ids restart at 1 after a reinstall or "Clear data".
+ *
+ * `outsideFarm`: the photo was taken away from every farm the farmer recorded. It is uploaded as the
+ * farmer's record only — stored "unverified", never auto-verified, never counted on the map (every
+ * map and outbreak calculation reads verified scans only), and admins can't verify it.
  */
 export const share = mutation({
   args: {
@@ -58,9 +63,11 @@ export const share = mutation({
     latitude: v.optional(v.number()),
     longitude: v.optional(v.number()),
     modelVersion: v.string(),
+    outsideFarm: v.optional(v.boolean()),
   },
-  handler: async (ctx, { farmId, ...args }) => {
+  handler: async (ctx, { farmId, outsideFarm, ...args }) => {
     const user = await requireActiveUser(ctx);
+    if (outsideFarm && farmId) throw new ConvexError("A scan taken away from your farms can't be filed at a farm.");
     // A scan shared from one of the farmer's farms is filed at that farm: its barangay counts the
     // report and its pin places the dot. The phone's values are ignored (the farm is the authority).
     // The app shares only from a registered farm (My Farms). A share without one (older app versions,
@@ -92,7 +99,8 @@ export const share = mutation({
     if (args.capturedAt > now + CLOCK_SKEW_MS) throw new ConvexError("The scan's date is in the future.");
     if (!(args.confidence >= 0 && args.confidence <= 1)) throw new ConvexError("Invalid confidence.");
     // The heatmap places reports by barangay, so a scan without one can't count anywhere.
-    if (!args.barangay.trim() || !args.municipality.trim()) {
+    // (A record-only outside-farm scan never counts, so it may have none: e.g. outside Bukidnon.)
+    if (!outsideFarm && (!args.barangay.trim() || !args.municipality.trim())) {
       throw new ConvexError("Set the scan's location (barangay) before sharing.");
     }
     const sharedToday = (
@@ -104,12 +112,13 @@ export const share = mutation({
 
     // Same rule as caps 3 — confident detections count on the heatmap immediately, the rest wait
     // for an admin — but only with a photo (so an admin can check it) and only for recent scans.
-    const autoVerify = args.confidence >= AUTO_VERIFY_CONFIDENCE && !!args.imageId &&
+    const autoVerify = !outsideFarm && args.confidence >= AUTO_VERIFY_CONFIDENCE && !!args.imageId &&
       args.capturedAt >= now - AUTO_VERIFY_MAX_AGE_MS;
     const id = await ctx.db.insert("diagnosisRecords", {
       ...args,
       userId: user._id,
       farmId: farm?._id,
+      ...(outsideFarm ? { outsideFarm: true } : {}),
       verificationStatus: autoVerify ? "verified" : "unverified",
       source: "ai_scan",
     });
@@ -117,7 +126,8 @@ export const share = mutation({
       targetType: "diagnosisRecord", targetId: id, fromStatus: null,
       toStatus: autoVerify ? "verified" : "unverified", reason: autoVerify ? "auto_verified" : "shared", actorId: null,
     });
-    await scheduleRecompute(ctx, args);
+    // Record-only: nothing on the map changes.
+    if (!outsideFarm) await scheduleRecompute(ctx, args);
     return id;
   },
 });
