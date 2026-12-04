@@ -53,6 +53,9 @@ Requires Node 18+.
    `android/local.properties`.
 7. After registering your own account in the app, make it the first admin:
    `npx convex run admin:bootstrapFirstAdmin "{email:'you@example.com'}"`.
+8. Load the demo farm areas (D-13, simulated) that the maps show:
+   `npx convex import --table demoFarmAreas --replace ../gis/demo-farm-areas/out/demo-farm-areas.convex.jsonl`
+   (add `--prod` for production). See `gis/demo-farm-areas/README.md`.
 
 ## Checking the deployment
 

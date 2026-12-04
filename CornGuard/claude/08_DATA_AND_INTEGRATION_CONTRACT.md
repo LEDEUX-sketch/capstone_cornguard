@@ -332,6 +332,41 @@ Produced by Panes's cloud/GIS layer and consumed by Ligue's map UI.
 - `distance_km` — only if location calculation is enabled
 - `verification_status`
 
+## DemoFarmArea — Convex table `demoFarmAreas` (D-13)
+
+Made-up demonstration areas, not user records. Built by `gis/demo-farm-areas/` and loaded with
+`npx convex import --table demoFarmAreas --replace` from `out/demo-farm-areas.convex.jsonl`
+(schema: `backend/convex/schema.ts`). Read through `demoFarmAreas.list` (signed-in users; empty when
+signed out). Never linked to `users` or `farms`. WGS84 coordinates. One row per demo farm area:
+
+- `areaId` — `{barangay PSGC}-{nn}`, unique (index `by_areaId`)
+- `barangay`, `municipality`, `province` — exactly as in `bukidnon-barangays.json`
+- `kind` — always `simulated`
+- `version` — generator version, e.g. `demo-farm-areas-v1`
+- `areaHa`, `cropPct` — area, and share of it on ESA WorldCover farmland (classes 40 and 30)
+- `centerLat`, `centerLng` — a point inside the area, used for impact-zone distances
+- `coordinates` — GeoJSON Polygon coordinates (rings of `[lng, lat]`)
+- `reports` — sample shared reports for the farm card (demo only, at most 2), each with
+  `diseaseCode`, `count`, `confidence`, `daysAgo`, `verifiedBy` (`auto` or `admin`), `sampleLevel`
+  (`mild`, `moderate`, `severe`, `review`, or `past` for 2–4 weeks ago)
+
+A farm's shown level per disease is the barangay's real shown level from `getAllStats` (option A);
+`sampleLevel` is used only where the barangay has none. Demo areas never feed outbreak counting,
+baselines or notifications. The generator also writes the same areas as GeoJSON and GeoPackage in
+`out/` for QGIS; the maps do not read those files.
+
+## ImpactZoneSummary — Map Payload (Proposed, D-13)
+
+Computed on the device (admin web or app WebView) from `demoFarmAreas.list` and data the map
+already receives (`getAllStats`, `mapReports`). Not sent to the backend.
+
+- `origin` — `{ kind: "farm_area", id }` or `{ kind: "own_farm_pin" }` (the pin stays on the phone)
+- `radius_m` — one of 500, 1000, 2000, 5000
+- `farm_area_ids` — demo areas with any part within the radius, nearest first
+- `barangays` — each with `barangay`, `municipality`, `farm_area_count`, `farms_with_disease`, and
+  the current shown outbreak level from `getAllStats`
+- `verified_reports_in_zone` — count of real verified reports (last 28 days) inside the circle
+
 ---
 
 # Security Contract

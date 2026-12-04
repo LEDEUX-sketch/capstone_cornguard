@@ -284,6 +284,73 @@ The project must separately document:
 
 ---
 
+## D-13 — Demonstration Farm-Area Layer, Farm-Level Heat and Impact Zones
+
+### Status
+**Approved (2026-12-04)** by the instructor, with the mock-ups, as reported by the team. Amended at
+gate G1 the same day: farmland includes grassland, the demo areas are stored in the database, and the
+demo layer is on by default. Fill in the "Approved by" line below.
+
+### Source gap
+The study requires GIS mapping and heatmaps, and the panel asked for farm information and farm
+location (D-03). CornGuard colours whole barangays, and a farm is a private map pin. No farm
+boundary data exists: there is no public dataset of farm parcels for Bukidnon (the DA's RSBSA
+registry is restricted personal data). The team wants to demonstrate how a farm-level map could
+work: each farm coloured by the disease shared from it, a card per farm, and a view of which nearby
+farms, in any barangay, could be affected.
+
+### Proposed decision (Decision Log Template)
+- **Decision ID:** D-13
+- **Date:** 2026-12-04 (proposed)
+- **Decision:**
+  1. Add a **demonstration farm-area layer**: made-up polygons labelled "Simulated farm area (demo)"
+     everywhere (data, map, popups). They are not farms, are never linked to a user, and never count
+     toward outbreak levels or alerts.
+  2. Province and barangay outlines stay the NAMRIA/PSA boundaries already bundled
+     (`bukidnon-barangays.json`). Only barangays with farmland get demo areas: at least **25 ha** of
+     farmland in ESA WorldCover 2021 (10 m, CC BY 4.0), counted as cropland **plus grassland**
+     (classes 40 and 30; chosen at G1 because WorldCover labels much upland and fallow corn as
+     grassland, so some areas may sit on pasture). Each included barangay gets 3, 4 or 5 areas
+     (under 200 ha of farmland: 3; under 1,000 ha: 4; otherwise 5), placed on farmland: 1,736 areas
+     in 446 of 464 barangays. Every value is a development value set in one place
+     (`gis/demo-farm-areas/rules.py`).
+  3. **Farm-level heat (demo):** while the demo layer is on, the map colours each demo farm by the
+     highest outbreak level among the diseases shared from it, and barangays show as outlines.
+     "Severity" on a farm means the outbreak level of that disease in the farm's barangay (from the
+     existing outbreak rules and admin review, D-07); CornGuard does not measure how badly a farm is
+     affected. Where the barangay has no level for that disease yet, the farm shows the sample level
+     stored with the demo data. The demo farms' shared reports are sample data. The layer is **on by
+     default**; with it off, the map is the current barangay heat.
+  4. **Farm card:** tapping a farm shows the diseases present, each one's level, report count, AI
+     confidence, verification status and when it was shared.
+  5. **Impact zone:** a circle of 500 m, 1 km, 2 km or 5 km around the selected farm (or the
+     farmer's own farm pin, computed on the phone) lists the farms inside it and their barangays,
+     across barangay and municipal lines. It is a distance check, not a prediction, and has no
+     hazard-specific defaults (same rule as D-07).
+  6. **Stored in the database** (amended at G1): the generated demo areas and their sample reports
+     are rows of a separate Convex table, `demoFarmAreas`, loaded with `npx convex import` from the
+     generator's output and read by signed-in map users. The table is not linked to `users` or
+     `farms`, and outbreak counting, baselines and alerts never read it. A build switch can hide the
+     layer in the app, for example in a release build.
+- **Approved by:** ____________________ (name, position, date)
+- **Reason:** Demonstrates farm-level monitoring without inventing real farm records, without
+  exposing private farm locations (D-03 unchanged), and without changing the outbreak rules.
+- **Files/contracts affected:** `08_DATA_AND_INTEGRATION_CONTRACT.md` (DemoFarmArea,
+  ImpactZoneSummary); `backend/convex/schema.ts` and `demoFarmAreas.ts`;
+  `docs/DEMO_FARM_AREA_METHOD.md`; `gis/demo-farm-areas/`; the app map
+  (`outbreak-map.html`, `MapFragment.kt`, `MapWebViewHolder.kt`); the admin map (`MapPage.tsx`);
+  `THIRD_PARTY_NOTICES.md`.
+- **Migration or refactor required:** a new table only (no change to existing tables). Removing the
+  demo is `npx convex import --table demoFarmAreas --replace` with an empty file, or dropping the
+  table. Real farm outlines later (farmer-drawn, which would amend D-03) would be an optional field
+  on `farms`, not rows in this table.
+
+### Development rule
+Until approved, work stays on feature branches. Demo areas must always be labelled as simulated and
+must never feed outbreak counting, baselines or notifications.
+
+---
+
 ## Decision Log Template
 
 Record every resolved item using:

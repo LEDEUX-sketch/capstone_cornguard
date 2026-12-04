@@ -39,6 +39,15 @@ import {
   type MapFilters,
   type SeverityKey,
 } from '../mapFilters';
+import { DemoFarmLayer, FarmCard } from '../components/DemoFarmLayer';
+import {
+  farmDiseases,
+  farmLevel,
+  impactZone,
+  type DemoFarmArea,
+  type FarmDisease,
+  type FarmLevel,
+} from '../farmAreaProximity';
 
 // Disease markers are an admin-only layer (off by default); the farmers' app shows heat only.
 // Marker fill = severity tier of that barangay+disease: Mild green, Moderate yellow-brown, Severe red
@@ -127,7 +136,7 @@ function spreadOffsets(detections: { latitude: number; longitude: number }[]): [
  * heat scale with the Moderate / Severe cut-offs, "collecting data" hatching, the baseline outline
  * and, when that layer is on, the disease markers.
  */
-function Legend({ theme, showHeat, showMarkers, baseline }: { theme: Theme; showHeat: boolean; showMarkers: boolean; baseline: string }) {
+function Legend({ theme, showHeat, showMarkers, showFarms, baseline }: { theme: Theme; showHeat: boolean; showMarkers: boolean; showFarms: boolean; baseline: string }) {
   const map = useMap();
   useEffect(() => {
     const control = new L.Control({ position: 'bottomright' });
@@ -139,7 +148,19 @@ function Legend({ theme, showHeat, showMarkers, baseline }: { theme: Theme; show
         `<span class="swatch">${markerSvg(mark, fill, 16, letter)}</span>`;
       const stops = RAMP[theme].map(([t, c]) => `${c} ${t * 100}%`).join(', ');
       const hatch = HATCH[theme];
-      const heatRows = showHeat ? `
+      // D-13: with the demo farm layer on, heat is per farm (barangays are outlines only).
+      const farmSwatch = (fill: string, dashed = false) =>
+        `<span class="swatch" style="box-sizing:border-box;background:${fill};border:1px ${dashed ? 'dashed' : 'solid'} ${NEUTRAL};border-radius:2px"></span>`;
+      const farmRows = showFarms ? `
+          <h4>Farm areas (simulated demo)</h4>
+          ${showHeat ? `
+          <div class="legend-caption">Each farm shows the outbreak level, in its barangay, of the diseases shared from it.</div>
+          ${(['severe', 'moderate', 'mild'] as const).map((tier) =>
+            `<div class="legend-row">${farmSwatch(TIER_COLOR[tier])}${tier[0].toUpperCase() + tier.slice(1)}</div>`).join('')}
+          <div class="legend-row">${farmSwatch(TIER_COLOR.review, true)}Under review</div>` : ''}
+          <div class="legend-row">${farmSwatch(theme === 'dark' ? '#cfc9b8' : '#f3efe4')}${showHeat ? 'No disease shared' : 'Farm area'}</div>
+          <div class="legend-caption">Made-up areas for demonstration, not real farms. Click one for its card and impact zone.</div>` : '';
+      const heatRows = showHeat && !showFarms ? `
           <h4>Outbreak level · last 7 days</h4>
           <div class="legend-ramp" style="background: linear-gradient(90deg, ${stops})"></div>
           <div class="legend-ticks">
@@ -161,6 +182,7 @@ function Legend({ theme, showHeat, showMarkers, baseline }: { theme: Theme; show
       div.innerHTML = `
         <h4 class="legend-toggle">Legend &#9656;</h4>
         <div class="legend-body">
+          ${farmRows}
           ${heatRows}
           <div class="legend-row"><span class="swatch" style="box-sizing:border-box;border:2px dashed ${TIER_COLOR.review};background:${TIER_COLOR.review}33;border-radius:3px"></span>Under review (awaiting admin validation)</div>
           <div class="legend-row"><span class="swatch" style="box-sizing:border-box;border:2px solid ${baseline};border-radius:3px"></span>Baseline set (click the area for details)</div>
@@ -179,7 +201,7 @@ function Legend({ theme, showHeat, showMarkers, baseline }: { theme: Theme; show
     return () => {
       control.remove();
     };
-  }, [map, theme, showHeat, showMarkers, baseline]);
+  }, [map, theme, showHeat, showMarkers, showFarms, baseline]);
 
   return null;
 }
@@ -929,6 +951,17 @@ export default function MapPage() {
   const [showHeat, setShowHeat] = useState(true);
   const [showMarkers, setShowMarkers] = useState(false);
   const [streetTiles, setStreetTiles] = useState(true);
+  // D-13 demo farm areas (simulated): on by default. While on, heat is per farm and barangays are
+  // outlines; off, the map is the barangay heat as before. Loaded only while the layer is on.
+  const [showFarms, setShowFarmsState] = useState(true);
+  const demoAreas = useQuery(api.demoFarmAreas.list, showFarms ? {} : 'skip') as DemoFarmArea[] | undefined;
+  const [selectedFarmId, setSelectedFarmId] = useState<string | null>(null);
+  const [zoneRadius, setZoneRadius] = useState<number | null>(null);
+  const setShowFarms = (on: boolean) => {
+    setShowFarmsState(on);
+    if (!on) setSelectedFarmId(null);
+  };
+  const barangayHeat = showHeat && !showFarms;
 
   // Grouped per barangay for the polygon popup, and keyed per barangay+disease so each
   // dot picks up the tier for its own disease rather than the barangay's worst.
@@ -981,6 +1014,45 @@ export default function MapPage() {
     rows.forEach((r, key) => heat.set(key, areaHeat(r)));
     return heat;
   }, [stats, filters]);
+  // D-13 farm heat (option A): a farm takes its barangay's real shown level for each disease shared
+  // from it; with none (no reports this week, or still collecting data), the demo data's sample level.
+  const realLevels = useMemo(() => {
+    const m = new Map<string, string>();
+    (stats ?? []).forEach((s: any) => {
+      if (s.rawReportCount <= 0 || s.monitoringStatus === 'collecting') return;
+      m.set(`${s.barangay}||${s.municipality}||${s.diseaseCode}`, s.validation === 'pending' ? 'review' : s.severityTier);
+    });
+    return m;
+  }, [stats]);
+  const includeFarmDisease = useMemo(
+    () => (d: FarmDisease) => d.level !== null && matchesFilters(d.diseaseCode, d.level as SeverityKey, filters),
+    [filters],
+  );
+  const farmLevels = useMemo(() => {
+    const m = new Map<string, FarmLevel | null>();
+    (demoAreas ?? []).forEach((a) => m.set(a.areaId, farmLevel(farmDiseases(a, realLevels), includeFarmDisease)));
+    return m;
+  }, [demoAreas, realLevels, includeFarmDisease]);
+  const selectedFarm = useMemo(
+    () => (selectedFarmId ? demoAreas?.find((a) => a.areaId === selectedFarmId) ?? null : null),
+    [demoAreas, selectedFarmId],
+  );
+  const zone = useMemo(() => {
+    if (!selectedFarm || !zoneRadius || !demoAreas) return null;
+    return impactZone({
+      origin: { kind: 'farm_area', id: selectedFarm.areaId, point: { lat: selectedFarm.centerLat, lng: selectedFarm.centerLng } },
+      radiusM: zoneRadius,
+      areas: demoAreas,
+      real: realLevels,
+      reports: detections ?? [],
+      include: includeFarmDisease,
+    });
+  }, [selectedFarm, zoneRadius, demoAreas, realLevels, detections, includeFarmDisease]);
+  const zoneIds = useMemo(() => new Set(zone?.farms.map((f) => f.area.areaId) ?? []), [zone]);
+  const selectFarm = (areaId: string) => {
+    setSelectedFarmId(areaId);
+    map?.closePopup();
+  };
   // Barangays with a potential outbreak waiting for validation (any disease passing the filters).
   const reviewAreas = useMemo(() => new Set((stats ?? [])
     .filter((s: any) => s.validation === 'pending' && statMatches(s, filters))
@@ -990,8 +1062,8 @@ export default function MapPage() {
   // Street tiles at every zoom when ticked: a ticked box with a blank province view looked broken.
   const onTiles = basemap === 'map' && streetTiles;
   // Everything styleFeature reads, through a ref (one function identity; see polygonStyle's note).
-  const styleInputs = useRef({ heatByArea, reviewAreas, theme, onTiles, showHeat });
-  styleInputs.current = { heatByArea, reviewAreas, theme, onTiles, showHeat };
+  const styleInputs = useRef({ heatByArea, reviewAreas, theme, onTiles, showHeat: barangayHeat });
+  styleInputs.current = { heatByArea, reviewAreas, theme, onTiles, showHeat: barangayHeat };
   const styleFeature = useMemo(
     () => (feature?: any) => {
       const key = `${feature?.properties?.barangay}||${feature?.properties?.municipality}`;
@@ -1015,12 +1087,12 @@ export default function MapPage() {
       // Keep the search highlight's outline on top of the new fill.
       if (highlightedRef.current.includes(path)) path.setStyle(highlightStyle(basemapRef.current === 'satellite'));
     });
-  }, [monitoredKey, basemap, styleFeature, heatKey, reviewKey, theme, onTiles, showHeat]);
+  }, [monitoredKey, basemap, styleFeature, heatKey, reviewKey, theme, onTiles, barangayHeat]);
 
   // Hatching for collecting barangays, under the polygons.
   const heatLayerRef = useRef<HeatLayer | null>(null);
   useEffect(() => {
-    if (!map || !showHeat) return;
+    if (!map || !barangayHeat) return;
     const layer = new HeatLayer(
       () => {
         const out: any[] = [];
@@ -1040,7 +1112,7 @@ export default function MapPage() {
       layer.remove();
       heatLayerRef.current = null;
     };
-  }, [map, showHeat]);
+  }, [map, barangayHeat]);
   useEffect(() => {
     heatLayerRef.current?.redraw();
   }, [heatKey, theme]);
@@ -1143,6 +1215,11 @@ export default function MapPage() {
           <legend className="sr-only">Map layers</legend>
           <label><input type="checkbox" checked={showHeat} onChange={(e) => setShowHeat(e.target.checked)} /> Heat</label>
           <label><input type="checkbox" checked={showMarkers} onChange={(e) => setShowMarkers(e.target.checked)} /> Disease markers</label>
+          <label title="Made-up farm areas for demonstration (D-13), coloured per farm. Off: heat per barangay.">
+            <input type="checkbox" checked={showFarms} onChange={(e) => setShowFarms(e.target.checked)} /> Demo farm areas (simulated)
+            {showFarms && demoAreas === undefined && <span className="map-popup-muted"> · loading…</span>}
+            {showFarms && demoAreas?.length === 0 && <span className="map-popup-muted"> · none loaded</span>}
+          </label>
           <label title="Show the OpenStreetMap street map under the barangay boundaries.">
             <input type="checkbox" checked={streetTiles} onChange={(e) => setStreetTiles(e.target.checked)} /> Street map
           </label>
@@ -1165,6 +1242,21 @@ export default function MapPage() {
             No reports match these filters.{' '}
             <button type="button" onClick={() => changeFilters(EMPTY_FILTERS)}>Reset</button>
           </div>
+        )}
+        {showFarms && selectedFarm && (
+          <FarmCard
+            area={selectedFarm}
+            diseases={farmDiseases(selectedFarm, realLevels)}
+            radiusM={zoneRadius}
+            onRadius={setZoneRadius}
+            zone={zone}
+            onSelectFarm={(id) => {
+              selectFarm(id);
+              const next = demoAreas?.find((a) => a.areaId === id);
+              if (next && map) map.panTo([next.centerLat, next.centerLng]);
+            }}
+            onClose={() => setSelectedFarmId(null)}
+          />
         )}
         <MapContainer
           ref={setMap}
@@ -1206,7 +1298,7 @@ export default function MapPage() {
           ) : null}
           <BasemapToggle basemap={basemap} onChange={changeBasemap} />
           <FitBounds data={barangays as any} />
-          <Legend theme={theme} showHeat={showHeat} showMarkers={showMarkers} baseline={baselineColor(theme, basemap === 'satellite', onTiles)} />
+          <Legend theme={theme} showHeat={showHeat} showMarkers={showMarkers} showFarms={showFarms} baseline={baselineColor(theme, basemap === 'satellite', onTiles)} />
 
           <GeoJSON
             ref={barangayLayerRef}
@@ -1267,6 +1359,24 @@ export default function MapPage() {
               });
             }}
           />
+
+          {/* D-13 demo farm areas, after the barangays so a click on a farm reaches the farm. */}
+          {showFarms && demoAreas && demoAreas.length > 0 && (
+            <DemoFarmLayer
+              areas={demoAreas}
+              style={{
+                levels: farmLevels,
+                heatOn: showHeat,
+                theme,
+                satellite: basemap === 'satellite',
+                selectedId: selectedFarmId,
+                zoneIds,
+                tierColor: TIER_COLOR,
+              }}
+              zone={selectedFarm && zoneRadius ? { center: [selectedFarm.centerLat, selectedFarm.centerLng], radiusM: zoneRadius } : null}
+              onSelect={selectFarm}
+            />
+          )}
 
           {/* Report markers (admin layer, off by default), after the polygons so they stack above them */}
           {showMarkers && visible.map(({ d, sev }, i: number) => {
@@ -1378,6 +1488,15 @@ export default function MapPage() {
               simple).
             </li>
           </ul>
+          <p>
+            <strong>Demo farm areas (simulated)</strong> are made-up farm outlines on real farmland, 3–5 in each
+            Bukidnon barangay that has farmland, for demonstrating farm-level monitoring (D-13). They are not
+            real farms and never count toward outbreak levels or alerts. While the layer is on, each farm is
+            coloured by the outbreak level, in its barangay, of the diseases shared from it (sample reports;
+            a sample level where the barangay has no level yet) and barangays show as outlines. Click a farm for
+            its card and an impact zone of 500 m to 5 km, which lists the farms and barangays inside the circle
+            across barangay and municipal lines. It is a distance check, not a prediction of spread.
+          </p>
           <p className="prose-footnote">
             Baseline 0–1 farm/week → Moderate at 3, Severe at 5 · 2 → 4 / 6 · 3 → 6 / 9 · 5 → 10 / 15.
             Rejecting a scan in Review removes it on the next recompute, so the level falls back
