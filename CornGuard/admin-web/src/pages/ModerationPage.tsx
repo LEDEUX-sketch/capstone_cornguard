@@ -5,7 +5,7 @@ import { DataTable } from '../components/DataTable';
 import { ImageThumb } from '../components/ImageThumb';
 import { Tabs } from '../components/Tabs';
 import { VerificationHistoryModal } from '../components/VerificationHistoryModal';
-import { ActionGroup, Alert, Button, Note } from '../components/ui';
+import { ActionGroup, Alert, Button, HelpText, Note } from '../components/ui';
 import { date, diseaseLabel, pct, REPORT_REASON_LABEL, statusBadge } from '../labels';
 
 /**
@@ -13,10 +13,19 @@ import { date, diseaseLabel, pct, REPORT_REASON_LABEL, statusBadge } from '../la
  * rejected (rejected scans stop counting toward outbreaks), posts are verified/rejected and
  * hidden/removed, comments hidden/removed — all reversible and auditable.
  */
+type ReviewReason = 'low_confidence' | 'no_photo' | 'old_scan';
+const REVIEW_REASON: Record<ReviewReason, { label: string; title: string }> = {
+  low_confidence: { label: 'Low confidence', title: 'Below 80 % confidence' },
+  no_photo: { label: 'No photo', title: 'Shared without a photo, so it is never verified automatically' },
+  old_scan: { label: 'Old scan', title: 'Captured more than 14 days before it was shared' },
+};
+
 type Scan = {
   recordId: string; userId: string; userName: string; userSuspended: boolean; diseaseCode: string; confidence: number;
   status: 'unverified' | 'verified' | 'rejected'; imageUrl: string | null; barangay: string; municipality: string;
   hasLocation: boolean; capturedAt: number; sharedAt: number; modelVersion: string; verifiedBy: string | null; verifiedAt: number | null;
+  /** Why it waits for review (backend lib/scanReview.ts); empty unless unverified. */
+  reviewReasons: ReviewReason[];
 };
 type Post = {
   postId: string; userName: string; userSuspended: boolean; title: string; body: string; diseaseTag: string;
@@ -85,9 +94,18 @@ function ScansTab() {
     <>
       <div className="card-intro">
         <Note>
-          Shared scans count toward outbreaks only when <strong>verified</strong>. Scans ≥ 60 % with a photo are verified
-          automatically; check the photo and reject anything that isn't a corn leaf or shows a different disease.
+          Shared scans count toward outbreaks only when <strong>verified</strong>. Scans ≥ 80 % with a photo, shared within
+          14 days of being taken, are verified automatically; the rest wait here. Check the photo and reject anything
+          that isn't a corn leaf or shows a different disease.
         </Note>
+        <HelpText summary="How to tell the diseases apart">
+          <ul>
+            <li><strong>Common Rust:</strong> small, raised, reddish-brown bumps with powdery spores.</li>
+            <li><strong>Northern Leaf Blight:</strong> large, flat, tan, cigar-shaped lesions that cross the veins.</li>
+            <li><strong>Gray Leaf Spot:</strong> narrow, flat, rectangular lesions bounded by the veins.</li>
+          </ul>
+          <p>Not clear enough to tell? Don't verify it. Leave it waiting or ask an agriculturist.</p>
+        </HelpText>
         <Tabs variant="pill" label="Scan status" value={status} onChange={(v) => setStatus(v as typeof status)} tabs={[
           { id: 'unverified', label: 'Awaiting review' }, { id: 'verified', label: 'Verified' },
           { id: 'rejected', label: 'Rejected' }, { id: 'all', label: 'All' }]} />
@@ -111,6 +129,9 @@ function ScansTab() {
           { key: 'barangay', header: 'Area', sortable: true, minWidth: '150px', render: (r) => r.barangay
             ? <div className="cell-stack"><span>{r.barangay}</span><span className="cell-sub">{[r.municipality, r.hasLocation ? '' : 'no GPS'].filter(Boolean).join(' · ')}</span></div>
             : <span className="badge badge-red" title="Can't be placed on the map, so it can't be verified">No location</span> },
+          ...(status === 'unverified' ? [{ key: 'reviewReasons' as const, header: "Why it's here", minWidth: '140px', render: (r: Scan) => (
+            <div className="cell-stack">{r.reviewReasons.map((reason) => (
+              <span key={reason} className="badge badge-orange" title={REVIEW_REASON[reason].title}>{REVIEW_REASON[reason].label}</span>))}</div>) }] : []),
           { key: 'capturedAt', header: 'Scanned', sortable: true, width: '150px', hideBelow: 'md', render: (r) => <span className="cell-date">{date(r.capturedAt)}</span> },
           { key: 'status', header: 'Status', width: '120px', render: (r) => <span className={`badge badge-dot ${statusBadge(r.status)}`} title={r.verifiedBy ? `by ${r.verifiedBy}` : 'automatic / not reviewed'}>{r.status.toUpperCase()}</span> },
           { key: 'actions', header: '', width: '220px', align: 'right', render: (r) => {
