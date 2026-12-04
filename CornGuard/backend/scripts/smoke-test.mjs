@@ -181,10 +181,10 @@ const recordId = await share(a.client);
 check("share is idempotent per localId + capture time", (await share(a.client)) === recordId);
 
 const mine = await a.client.query(api.diagnosisRecords.listForUser, { userId: viewerA.userId });
-check("share at >= 60% is auto-verified", mine.find((r) => r.recordId === recordId)?.verificationStatus === "verified");
+check("share at >= 80% is auto-verified", mine.find((r) => r.recordId === recordId)?.verificationStatus === "verified");
 const lowId = await shareScan(a.client, "43", 0.5);
 const mine2 = await a.client.query(api.diagnosisRecords.listForUser, { userId: viewerA.userId });
-check("share below 60% waits for an admin", mine2.find((r) => r.recordId === lowId)?.verificationStatus === "unverified");
+check("share below 80% waits for an admin", mine2.find((r) => r.recordId === lowId)?.verificationStatus === "unverified");
 
 const statFor = async (client) => {
   await new Promise((r) => setTimeout(r, 2500)); // recompute runs as a scheduled mutation
@@ -417,7 +417,18 @@ if (rust[0]) {
 }
 await expectError("admins can't raise alerts by hand (no admin.raiseAlert)", () => admin.mutation(api.admin.raiseAlert, {}));
 const st = await admin.query(api.admin.stats, {});
+// Auto-verify cut-off is 80% (lib/scanReview.ts). Healthy scans, so outbreak levels above don't move.
+const at79 = await shareScan(a.client, "cut-79", 0.79, "healthy");
+const at80 = await shareScan(a.client, "cut-80", 0.80, "healthy");
+const mineCut = await a.client.query(api.diagnosisRecords.listForUser, { userId: viewerA.userId });
+check("share at 79% waits, at 80% is auto-verified",
+  mineCut.find((r) => r.recordId === at79)?.verificationStatus === "unverified" &&
+  mineCut.find((r) => r.recordId === at80)?.verificationStatus === "verified");
 const recs = await admin.query(api.admin.listRecords, { status: "unverified" });
+const reasonsOf = (id) => recs.find((r) => r.recordId === id)?.reviewReasons ?? [];
+check("review queue says why each scan waits",
+  reasonsOf(noPhotoId).join() === "no_photo" && reasonsOf(at79).join() === "low_confidence" &&
+  reasonsOf(lowId).join() === "low_confidence", `47: ${reasonsOf(noPhotoId)}, 79: ${reasonsOf(at79)}, 43: ${reasonsOf(lowId)}`);
 const usersList = await admin.query(api.admin.listUsers, {});
 check("admin stats + lists work", st.users >= 3 && recs.some((r) => r.recordId === noPhotoId) &&
   usersList.some((u) => u.email === emailA) && typeof st.outbreaksPending === "number" && typeof st.outbreaksConfirmed === "number",

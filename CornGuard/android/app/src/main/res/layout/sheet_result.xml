@@ -108,7 +108,8 @@
             </LinearLayout>
         </LinearLayout>
 
-        <!-- Low confidence (below the auto-verify cut-off, model.ConfidenceBand): say so and offer a retake. -->
+        <!-- Below the auto-verify cut-off (model.ConfidenceBand MEDIUM/LOW): an admin checks a shared scan first.
+             LOW also says it isn't sure, and the retake button below shows. -->
         <LinearLayout
             android:id="@+id/resultLowConfidence"
             android:layout_width="match_parent"

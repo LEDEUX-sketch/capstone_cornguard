@@ -6,6 +6,7 @@ import { internal } from "./_generated/api";
 import { DISEASE_LABEL, validationIndex } from "./outbreakAlerts";
 import { OUTBREAK_RULES, WEEK_MS } from "./lib/outbreakRules";
 import { logVerification } from "./lib/verificationLog";
+import { reviewReasons } from "./lib/scanReview";
 import { aggregateWeekly, weekStarts, type WeeklyInput } from "./lib/weeklyReports";
 import { recentDiseaseReports, stageOf } from "./diagnosisRecords";
 import { requireAdmin } from "./lib/access";
@@ -324,6 +325,11 @@ export const listRecords = query({
         capturedAt: r.capturedAt, sharedAt: r._creationTime, modelVersion: r.modelVersion,
         verifiedBy: verifier ? nameOf(verifier) : null, verifiedAt: r.verifiedAt ?? null,
         outsideFarm: r.outsideFarm ?? false,
+        // Why it is waiting (same rule that decided it at share time); empty once reviewed, and for
+        // record-only outside-farm scans, which are never reviewed.
+        reviewReasons: r.verificationStatus === "unverified" && !r.outsideFarm
+          ? reviewReasons({ confidence: r.confidence, hasPhoto: !!r.imageId, capturedAt: r.capturedAt, sharedAt: r._creationTime })
+          : [],
       };
     }));
   },

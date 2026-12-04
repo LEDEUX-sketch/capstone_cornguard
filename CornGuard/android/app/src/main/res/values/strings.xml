@@ -424,6 +424,7 @@
     <string name="result_band_low">Low confidence</string>
     <string name="result_low_title">Not sure.</string>
     <string name="result_low_body">Retake the photo closer to one leaf, in good light. If you share this, an admin checks it before it counts on the map.</string>
+    <string name="result_medium_body">If you share this, an admin checks it before it counts on the map.</string>
     <string name="result_retake">Retake photo</string>
     <string name="result_saved_guest">Not saved: you\'re not signed in. Sign in to keep your scans in History.</string>
     <string name="result_saved_outside_farm">Saved on this phone · taken away from your farms, so it can\'t be shared to the Community or the map</string>

@@ -12,7 +12,7 @@ type HistoryEvent = {
 const REASON_LABEL: Record<HistoryEvent['reason'], string> = {
   shared: 'Shared by the farmer (waits for review)',
   posted: 'Posted by the farmer (waits for review)',
-  auto_verified: 'Verified automatically (≥ 60 % confidence, photo, recent)',
+  auto_verified: 'Verified automatically (confident, photo, recent)',
   admin_review: 'Reviewed by an admin',
 };
 
