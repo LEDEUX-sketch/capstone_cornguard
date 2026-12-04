@@ -402,6 +402,16 @@ The result sheet slides up after every scan, and when a History item is tapped.
 **Explanation:** Gives the farmer the diagnosis, how sure the model is, and what to do next.
 **Result:** ☐ Pass ☐ Fail — Notes: ____________
 
+#### M-RES-01a · Confidence notices
+**Platform:** 📱 Mobile app
+**Steps:** Scan leaves until you have results at about 85%, 70% and 50% confidence (or use History).
+**Expected result:**
+- **80% or higher** ("High confidence"): no notice and no "Retake photo" button.
+- **60–79%** ("Medium confidence"): a notice "If you share this, an admin checks it before it counts on the map." No "Retake photo" button.
+- **Below 60%** ("Low confidence", in the warning colour): "Not sure. Retake the photo closer to one leaf, in good light. If you share this, an admin checks it before it counts on the map." and a "Retake photo" button.
+**Explanation:** Scans below 80% need an admin's check before they count toward outbreaks; only the least confident ones are worth retaking.
+**Result:** ☐ Pass ☐ Fail — Notes: ____________
+
 #### M-RES-02 · Close the sheet
 **Platform:** 📱 Mobile app
 **Steps:** 1. Tap the "X" at the top right of the sheet. 2. Scan again and this time swipe the sheet down.
@@ -451,7 +461,7 @@ The result sheet slides up after every scan, and when a History item is tapped.
 **Explanation:** Sharing sends the scan (photo, disease, confidence, location) to the server so it can count toward outbreak detection.
 **Error/edge cases:**
 - Tapping the button many times quickly shares only once.
-- A share at **60% confidence or higher** is verified automatically and appears as a dot on the Outbreak Map. Below 60% it waits for an admin to verify it (see W-REV-03).
+- A share at **80% confidence or higher** (with a photo, captured within 14 days) is verified automatically and appears as a dot on the Outbreak Map. Below 80% it waits for an admin to verify it (see W-REV-03).
 - A farmer can share at most **30 scans per day**; the 31st is refused with an error (hard to trigger by hand).
 **Result:** ☐ Pass ☐ Fail — Notes: ____________
 
@@ -963,6 +973,13 @@ The result sheet slides up after every scan, and when a History item is tapped.
 **Error/edge cases:** Clicking "Verify" twice quickly causes no error. If the action fails (e.g. internet lost), a red message appears above the list. For a scan with a red "No location" badge, "Verify" is greyed out (hover: "No location: this scan can't be placed on the map") — such scans can only be rejected.
 **Result:** ☐ Pass ☐ Fail — Notes: ____________
 
+#### W-REV-03a · Why a scan is waiting
+**Platform:** 💻 Web
+**Steps:** 1. From the app, share a scan at about 72% confidence, and (with the smoke test or a test account) one at 90% without a photo. 2. Open Review → Leaf scans → "Awaiting review". 3. Open "How to tell the diseases apart".
+**Expected result:** The "Why it's here" column shows "Low confidence" for the 72% scan, "No photo" for the 90% scan without a photo, both badges for a scan that is below 80% and has no photo, and "Old scan" for one captured more than 15 days before it was shared. A scan at 80% or higher with a photo is not in the list (it was verified automatically). The guide opens and lists Common Rust, Northern Leaf Blight and Gray Leaf Spot. The column is not shown on the Verified, Rejected and All tabs.
+**Explanation:** Admins see at a glance what to check; the guide helps them tell the diseases apart.
+**Result:** ☐ Pass ☐ Fail — Notes: ____________
+
 #### W-REV-04 · Post authenticity signals
 **Platform:** 💻 Web
 **Steps:** 1. Open "Posts" and look at a post.
@@ -1138,7 +1155,7 @@ Alerts are sent automatically when a level goes **up** (Moderate → awareness n
 ### 6.3 Glossary
 
 - **Barangay** — the smallest local government area in the Philippines (a village or district). Bukidnon has 464.
-- **Verified** — a shared scan accepted as real: automatically at 60%+ confidence with a photo, or by an admin.
+- **Verified** — a shared scan accepted as real: automatically at 80%+ confidence with a photo (captured within 14 days of sharing), or by an admin.
 - **Awareness notice / Outbreak warning** — the automatic push sent when a barangay reaches Moderate / Severe for a disease.
 - **Push notification** — a message that appears on the phone even when the app is closed.
 - **Admin** — a trusted account (e.g. DA technician) that can use the CornGuard Admin website.

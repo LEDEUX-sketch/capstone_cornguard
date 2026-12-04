@@ -141,7 +141,7 @@ showing Bukidnon's barangay boundaries over OpenStreetMap, with one dot per veri
   - "Reports near you" (`diagnosisRecords:verifiedOccurrences`, `posts:nearbyReports`) is limited to the
     farmer's barangay **in their own municipality** (names matched loosely) and the last 28 days.
 
-  Shares at 60% confidence or higher are auto-verified (caps 3 used 85%; lowered because the model's scores top out near 92.5% and field photos score lower). The rest wait for an admin.
+  Shares at 80% confidence or higher, with a photo and captured within 14 days, are auto-verified (`backend/convex/lib/scanReview.ts`; raised from 60% for model v5, see `SCAN_REVIEW_THRESHOLD.md`; development value pending decision gate D-07). The rest wait for an admin. The result sheet says so for 60–79% results and also offers a retake below 60% (`model/ConfidenceBand`).
   Both queries require sign-in.
 - **Barangay on scans:** `location/BarangayResolver` runs a point-in-polygon check of the scan's GPS
   fix against the same GeoJSON, so reports use the polygon's exact names. If there's no fix, or it's
