@@ -171,12 +171,18 @@ export const deleteFarm = mutation({
   },
 });
 
-/** The caller's own farms. Farm locations are private: asking for another user's farms returns []. */
+/**
+ * The caller's own farms. Farm locations are private: asking for another user's farms returns [].
+ * Not signed in is an error, not []: the app treats a farm missing from this list as removed on
+ * another phone and deletes it, so a call made before the sign-in token is attached (app start)
+ * must fail and be retried instead of wiping the phone's farms.
+ */
 export const farmsForUser = query({
   args: { userId: v.string() },
   handler: async (ctx, { userId }) => {
     const me = await currentUserId(ctx);
-    if (!me || me !== userId) return [];
+    if (!me) throw new ConvexError("You must be signed in.");
+    if (me !== userId) return [];
     const farms = await ctx.db
       .query("farms")
       .withIndex("by_owner", (q) => q.eq("ownerId", me as Id<"users">))
