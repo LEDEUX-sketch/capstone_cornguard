@@ -160,6 +160,18 @@ data class MapReportDto(
 )
 
 @Serializable
+data class CommunityFarmDto(
+    val farmId: String,
+    val name: String,
+    val ownerName: String? = null,
+    val barangay: String,
+    val municipality: String,
+    val latitude: Double? = null,
+    val longitude: Double? = null,
+    val boundary: List<LatLngDto> = emptyList()
+)
+
+@Serializable
 data class HeatmapDto(
     val areaLabel: String,
     val count: Double,

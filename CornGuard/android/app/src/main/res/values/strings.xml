@@ -265,7 +265,7 @@
     <string name="onboarding_16_title">The Outbreak Map</string>
     <string name="onboarding_16_body">Each barangay is coloured by this week\'s outbreak level. ① Search for a place, ② switch between map and satellite, ③ zoom in or out (or pinch), and ④ open the Legend. ⑤ outlines your own barangay.</string>
     <string name="onboarding_17_title">Reading the colours</string>
-    <string name="onboarding_17_body">① The darker the colour, the higher the level: Moderate is about 2× the usual for that barangay, Severe about 3×. ② Hatched means not enough data yet. ③ The pin is your own farm, which only you can see.</string>
+    <string name="onboarding_17_body">① The darker the colour, the higher the level: Moderate is about 2× the usual for that barangay, Severe about 3×. ② Hatched means not enough data yet. ③ The pin is your own farm. Dashed brown outlines are other farmers\' walked farms.</string>
     <string name="onboarding_18_title">Tap a barangay</string>
     <string name="onboarding_18_body">① Tap any barangay to outline it. ② The panel below shows its name, its town and its level this week.</string>
     <string name="onboarding_19_title">Choose a disease</string>
@@ -277,7 +277,7 @@
     <string name="onboarding_22_title">Stay alerted</string>
     <string name="onboarding_22_body">Tap the bell on Home. ① A red alert means a possible outbreak near you; ② an amber one means cases are rising. Replies to your posts show here too. Tap one to open it; Mark all read appears when you have new ones.</string>
     <string name="onboarding_23_title">Your profile</string>
-    <string name="onboarding_23_body">Tap ① the pencil to change your name and barangay. ② Under My Farms, add your farms by dropping a pin on the map. Only you can see them, and you can file a scan at one of them when you share it.</string>
+    <string name="onboarding_23_body">Tap ① the pencil to change your name and barangay. ② Under My Farms, add your farms by dropping a pin on the map. A farm whose edge you walk is shown on the Outbreak Map to other farmers, with your name. You can file a scan at one of your farms when you share it.</string>
     <string name="onboarding_24_title">Open this guide again</string>
     <string name="onboarding_24_body">① How to use CornGuard opens this guide any time. About CornGuard shows the app version, and Log Out signs you out. You\'re all set!</string>
     <string name="edit_post_action">Edit post</string>
@@ -365,7 +365,7 @@
     <string name="profile_add_farm_action">Add farm</string>
     <string name="profile_farms_limit">Up to 5 farms: remove one to add another</string>
     <string name="profile_farms_empty">No farms added yet.</string>
-    <string name="farm_privacy_note">Only you can see your farms. A farm\'s location is shared only with a scan you share from it.</string>
+    <string name="farm_privacy_note">A farm whose edge you walk is shown on the Outbreak Map to other signed-in farmers, with its name and your name. A pin-only farm is shown only with a scan you share from it.</string>
     <string name="farm_area_hectares">%1$s ha</string>
     <string name="farm_no_boundary">no boundary: record a new farm to scan here</string>
     <string name="farm_waiting_upload">waiting for internet to upload</string>

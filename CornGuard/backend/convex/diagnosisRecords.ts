@@ -195,8 +195,8 @@ export const stageOf = (capturedAt: number) => (capturedAt >= Date.now() - WINDO
  *
  * Privacy (lib/mapPrivacy.ts): sharing a report is the farmer's consent to show it, so every
  * shared report appears at its exact location with the reporter's profile name (no email, phone or
- * id), and `mine` marks the viewer's own. The app tells the farmer this before they share. Farms
- * themselves stay private (see `users.farmsForUser`), and unshared scans never reach the server.
+ * id), and `mine` marks the viewer's own. The app tells the farmer this before they share. Walked
+ * farm outlines are drawn separately (`users.communityFarms`), and unshared scans never reach the server.
  * Admins use the role-gated `admin.mapReports` for full reporter details.
  */
 export const mapReports = query({

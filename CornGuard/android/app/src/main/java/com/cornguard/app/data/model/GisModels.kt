@@ -86,7 +86,24 @@ data class MapReport(
     val mine: Boolean = false
     // Sharing a report is the farmer's consent to show it at its exact location with their name
     // (backend/convex/lib/mapPrivacy.ts); the result sheet says so before they share. Email and
-    // phone are never sent. Farm pins themselves stay private to their owner.
+    // phone are never sent.
+)
+
+/**
+ * Another farmer's walked farm on the Outbreak Map (users.communityFarms): outline + pin with the
+ * owner's profile name only. Walked farms are public on the map (backend/convex/lib/mapPrivacy.ts).
+ */
+data class CommunityFarm(
+    val farmId: String,
+    val name: String,
+    /** Owner's profile name; null if they have none. */
+    val ownerName: String?,
+    val barangay: String,
+    val municipality: String,
+    val latitude: Double?,
+    val longitude: Double?,
+    /** The walked edge as (lat, lng) pairs, at least 3. */
+    val boundary: List<Pair<Double, Double>>
 )
 
 /**

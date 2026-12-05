@@ -3,8 +3,10 @@
  * so they can be unit-tested (scripts/map-privacy.test.mts).
  *
  * The rule (agreed with the course instructor):
- * - A farm's location is private. `users.farmsForUser` returns [] for another user's farms, and a
- *   scan that hasn't been shared never leaves the phone.
+ * - Walked farms are public on the map (Dec 2026; replaces "a farm's location is private"): every
+ *   signed-in farmer sees other farmers' walked outlines with the owner's profile name
+ *   (`users.communityFarms`). Pin-only farms and the owner-only fields stay with the owner
+ *   (`users.farmsForUser`), and a scan that hasn't been shared never leaves the phone.
  * - Sharing a disease report is the farmer's consent to show it where it is. A shared report
  *   appears on everyone's map at its exact location (the farm's pin when shared from a farm, else
  *   the phone's location at the scan), so nearby farmers can see how close it is. The app says so

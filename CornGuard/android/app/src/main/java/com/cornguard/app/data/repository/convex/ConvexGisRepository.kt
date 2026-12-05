@@ -1,9 +1,11 @@
 package com.cornguard.app.data.repository.convex
 
 import com.cornguard.app.data.model.BarangayStat
+import com.cornguard.app.data.model.CommunityFarm
 import com.cornguard.app.data.model.HeatmapAggregate
 import com.cornguard.app.data.model.MapReport
 import com.cornguard.app.data.remote.convex.BarangayStatDto
+import com.cornguard.app.data.remote.convex.CommunityFarmDto
 import com.cornguard.app.data.remote.convex.MapReportDto
 import com.cornguard.app.data.remote.convex.observe
 import kotlinx.coroutines.flow.Flow
@@ -118,6 +120,23 @@ class ConvexGisRepository(
                         moderateAt = it.moderateAt?.toInt(),
                         severeAt = it.severeAt?.toInt(),
                         intensity = it.intensity
+                    )
+                }
+            }
+
+    override fun observeCommunityFarms(): Flow<List<CommunityFarm>> =
+        client.observe<List<CommunityFarmDto>>("users:communityFarms", emptyMap(), fallback = emptyList())
+            .map { rows ->
+                rows.map {
+                    CommunityFarm(
+                        farmId = it.farmId,
+                        name = it.name,
+                        ownerName = it.ownerName,
+                        barangay = it.barangay,
+                        municipality = it.municipality,
+                        latitude = it.latitude,
+                        longitude = it.longitude,
+                        boundary = it.boundary.map { p -> p.lat to p.lng }
                     )
                 }
             }

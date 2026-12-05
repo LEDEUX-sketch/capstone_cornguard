@@ -17,6 +17,7 @@ import androidx.navigation.fragment.findNavController
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.cornguard.app.R
 import com.cornguard.app.data.model.BarangayStat
+import com.cornguard.app.data.model.CommunityFarm
 import com.cornguard.app.data.model.Farm
 import com.cornguard.app.data.model.MapReport
 import com.cornguard.app.databinding.FragmentMapBinding
@@ -59,12 +60,13 @@ class MapFragment : Fragment() {
     private var signedIn = false
     private var keyboardOpen = false
     private var latestStats: List<BarangayStat>? = null
-    /** The signed-in farmer's own farms (My Farms), drawn as private pins. */
+    /** The signed-in farmer's own farms (My Farms), drawn with the brand colour. */
     private var latestFarms: List<Farm> = emptyList()
+    /** Other farmers' walked farms (users.communityFarms), outline + owner's profile name. */
+    private var latestCommunityFarms: List<CommunityFarm> = emptyList()
     /**
-     * Verified disease reports of the last 28 days, one dot each on the page. Other farmers' come
-     * from the backend already moved to their barangay's centre (privacy); the farmer's own keep
-     * their exact spot.
+     * Verified disease reports of the last 28 days, one dot each on the page, at their exact spot
+     * (backend/convex/lib/mapPrivacy.ts).
      */
     private var latestReports: List<MapReport> = emptyList()
     /** The barangay shown in the sheet: tapped on the map, else the farmer's profile barangay. */
@@ -238,6 +240,7 @@ class MapFragment : Fragment() {
         if (firstLoad) pushChrome()
         pushData(latestStats)
         pushFarms(latestFarms)
+        pushCommunityFarms(latestCommunityFarms)
         pushReports(latestReports)
         pushSelection()
     }
@@ -318,7 +321,7 @@ class MapFragment : Fragment() {
                     }
             }
         }
-        // My Farms: only the signed-in farmer's own farms, pin + walked outline. From the phone
+        // My Farms: the signed-in farmer's own farms, pin + walked outline. From the phone
         // (FarmRepository), so a farm shows right after it is recorded, offline or not yet uploaded.
         viewLifecycleOwner.lifecycleScope.launch {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -331,6 +334,21 @@ class MapFragment : Fragment() {
                     .collect { farms ->
                         latestFarms = farms
                         pushFarms(farms)
+                    }
+            }
+        }
+        // Other farmers' walked farms (live; signed out there are none).
+        viewLifecycleOwner.lifecycleScope.launch {
+            viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                ServiceLocator.authRepository.observeAuthState()
+                    .flatMapLatest { user ->
+                        if (user == null) flowOf(emptyList())
+                        else ServiceLocator.gisRepository.observeCommunityFarms()
+                    }
+                    .catch { emit(emptyList()) }
+                    .collect { farms ->
+                        latestCommunityFarms = farms
+                        pushCommunityFarms(farms)
                     }
             }
         }
@@ -382,6 +400,11 @@ class MapFragment : Fragment() {
     private fun pushFarms(farms: List<Farm>) {
         if (!pageReady || _binding == null) return
         evaluate("window.updateMapData(${JSONObject().put("farms", farmsJson(farms))})")
+    }
+
+    private fun pushCommunityFarms(farms: List<CommunityFarm>) {
+        if (!pageReady || _binding == null) return
+        evaluate("window.updateMapData(${JSONObject().put("otherFarms", communityFarmsJson(farms))})")
     }
 
     private fun pushReports(reports: List<MapReport>) {
@@ -503,6 +526,22 @@ class MapFragment : Fragment() {
                             f.boundary!!.forEach { p -> put(JSONArray().put(p.lat).put(p.lng)) }
                         })
                     }
+                })
+            }
+        }
+
+        private fun communityFarmsJson(farms: List<CommunityFarm>) = JSONArray().apply {
+            farms.forEach { f ->
+                put(JSONObject().apply {
+                    put("name", f.name)
+                    f.ownerName?.let { put("ownerName", it) }
+                    put("barangay", f.barangay)
+                    put("municipality", f.municipality)
+                    f.latitude?.let { put("latitude", it) }
+                    f.longitude?.let { put("longitude", it) }
+                    put("boundary", JSONArray().apply {
+                        f.boundary.forEach { (lat, lng) -> put(JSONArray().put(lat).put(lng)) }
+                    })
                 })
             }
         }

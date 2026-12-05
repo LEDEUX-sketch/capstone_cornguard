@@ -2,6 +2,7 @@ import { ConvexError, v } from "convex/values";
 import { Doc, Id } from "./_generated/dataModel";
 import { mutation, query, QueryCtx } from "./_generated/server";
 import { currentUserId, requireActiveUser, requireUser } from "./lib/access";
+import { publicReporterName } from "./lib/mapPrivacy";
 
 /** Most farms one farmer can save (My Farms). */
 // Per account. Farms are outbreak units (lib/outbreakRules.farmUnit), so keep it to a realistic number.
@@ -177,7 +178,43 @@ export const deleteFarm = mutation({
 });
 
 /**
- * The caller's own farms. Farm locations are private: asking for another user's farms returns [].
+ * Outbreak Map: every other farmer's walked farm (My Farms → Start/Stop), outline + pin, for any
+ * signed-in user. Farms are public on the map (lib/mapPrivacy.ts), shown with the owner's profile
+ * name only (never email, phone or account id). Pin-only farms have no outline and are left out,
+ * as on the admin map (admin.walkedFarms). The caller's own farms come from the phone instead
+ * (FarmRepository), so they are skipped here; so are suspended accounts' farms.
+ */
+export const communityFarms = query({
+  args: {},
+  handler: async (ctx) => {
+    const me = await currentUserId(ctx);
+    if (!me) return [];
+    const farms = await ctx.db.query("farms").take(2000);
+    const owners = new Map<Id<"users">, Doc<"users"> | null>();
+    const out = [];
+    for (const f of farms) {
+      if (f.ownerId === me || !f.boundary || f.boundary.length < 3) continue;
+      if (!owners.has(f.ownerId)) owners.set(f.ownerId, await ctx.db.get(f.ownerId));
+      const owner = owners.get(f.ownerId);
+      if (!owner || owner.accountStatus === "suspended") continue;
+      out.push({
+        farmId: f._id,
+        name: f.name,
+        ownerName: publicReporterName(owner),
+        barangay: f.barangay,
+        municipality: f.municipality,
+        latitude: f.latitude ?? null,
+        longitude: f.longitude ?? null,
+        boundary: f.boundary,
+      });
+    }
+    return out;
+  },
+});
+
+/**
+ * The caller's own farms (with the fields only the owner needs: clientId, area, etc.). Other
+ * farmers' walked farms reach the map through `communityFarms`; this returns [] for another user.
  * Not signed in is an error, not []: the app treats a farm missing from this list as removed on
  * another phone and deletes it, so a call made before the sign-in token is attached (app start)
  * must fail and be retried instead of wiping the phone's farms.

@@ -3,6 +3,7 @@ package com.cornguard.app.data.repository
 import com.cornguard.app.data.model.BarangayStat
 import com.cornguard.app.data.model.HeatmapAggregate
 import com.cornguard.app.data.model.MapOccurrence
+import com.cornguard.app.data.model.CommunityFarm
 import com.cornguard.app.data.model.MapReport
 import com.cornguard.app.data.model.NearbyReportSummary
 import kotlinx.coroutines.flow.Flow
@@ -64,6 +65,9 @@ interface GisRepository {
 
     /** Live heatmap dots: verified shared scans that have coordinates. */
     fun observeMapReports(): Flow<List<MapReport>>
+
+    /** Live: other farmers' walked farms (outline + owner's profile name), signed-in users only. */
+    fun observeCommunityFarms(): Flow<List<CommunityFarm>>
 
     /**
      * Registers or refreshes this device's FCM token. Uses a deterministic document id

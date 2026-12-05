@@ -23,7 +23,7 @@
           Markers, colours and sizes: KEEP IN SYNC with admin-web/src/pages/MapPage.tsx (markerSvg,
           TIER_COLOR, spreadOffsets) and with values/colors.xml level_*.
         The farmer's own farm pins, the selection and the search highlight show in both views.
-      * Native bridge: window.updateMapData({ stats?, farms?, reports? }), setMapChrome, setBottomInset, setTheme,
+      * Native bridge: window.updateMapData({ stats?, farms?, otherFarms?, reports? }), setMapChrome, setBottomInset, setTheme,
         setDiseaseFilter, selectArea, clearSelection (MapFragment -> page); CornGuardMap.onReady and
         CornGuardMap.onAreaSelected, onAreaCleared (page -> MapFragment).
       * Location search (top-left): bundled boundary names only.
@@ -201,9 +201,11 @@
     // Verified disease reports of the last 28 days (privacy-safe positions from the backend).
     let latestReports = [];
     let reportLayer = null;
-    // My Farms: the signed-in farmer's own farm pins (private; only their app receives them).
+    // My Farms: the signed-in farmer's own farm pins + walked outlines (from the phone).
     let latestFarms = [];
     let farmLayer = null;
+    // Other farmers' walked farms (users.communityFarms): outline only, with the owner's profile name.
+    let latestOtherFarms = [];
     let dark = false;
     // '' = all diseases, otherwise one disease code (the sheet's pills).
     let diseaseFilter = '';
@@ -226,6 +228,8 @@
     const LEVEL_LABEL = { severe: 'Severe', moderate: 'Moderate', mild: 'Mild', review: 'Under review', past: 'Past (2–4 weeks)' };
     const OUTLINE = { light: '#CFC5AE', dark: '#3D4536' };
     const BRAND = { light: '#2F5D3A', dark: '#8DBF72' };
+    // Other farmers' farms: neutral, dashed, so they never read as a severity level or as your own.
+    const OTHER_FARM = { light: '#5E4B3C', dark: '#D2B89E' };
     function theme() { return dark ? 'dark' : 'light'; }
 
     // Marker shape + letter = which disease; size also tracks severity, so the map reads without
@@ -774,7 +778,14 @@
       return `<div style="min-width:180px">
         <div class="popup-title">Your farm: ${escapeHtml(farm.name)}</div>
         <div class="popup-meta">${escapeHtml(farm.barangay)}, ${escapeHtml(farm.municipality)}</div>
-        <div class="popup-note">Only you can see this farm.</div>
+      </div>`;
+    }
+    function otherFarmPopupHtml(farm) {
+      const by = farm.ownerName ? 'Farmer: ' + escapeHtml(farm.ownerName) : 'Another farmer's farm';
+      return `<div style="min-width:180px">
+        <div class="popup-title">${escapeHtml(farm.name)}</div>
+        <div class="popup-meta">${by}</div>
+        <div class="popup-meta">${escapeHtml(farm.barangay)}, ${escapeHtml(farm.municipality)}</div>
       </div>`;
     }
     function renderFarms() {
@@ -782,6 +793,15 @@
       farmLayer = L.layerGroup();
       const icon = L.divIcon({ className: '', iconSize: [30, 38], iconAnchor: [15, 37], popupAnchor: [0, -34], html: farmSvg(30) });
       const colour = BRAND[theme()];
+      // Other farmers' walked farms first, so your own farm draws on top where they overlap.
+      const other = OTHER_FARM[theme()];
+      latestOtherFarms.forEach((farm) => {
+        if (!Array.isArray(farm.boundary) || farm.boundary.length < 3) return;
+        L.polygon(farm.boundary, {
+          color: other, weight: 2, opacity: 0.9, dashArray: '6 4', fillColor: other, fillOpacity: 0.1,
+          interactive: true, bubblingMouseEvents: false
+        }).bindPopup(() => otherFarmPopupHtml(farm)).addTo(farmLayer);
+      });
       latestFarms.forEach((farm) => {
         if (farm.latitude == null || farm.longitude == null) return;
         // The walked boundary, if the farm has one: outline with a light fill, under the reports.
@@ -806,7 +826,9 @@
       if (!legendDiv) return;
       const dot = (sev) => markerSvg({ shape: 'circle', letter: '' }, fillOf(sev)[0], 16, '#ffffff');
       const shape = (code) => markerSvg(DISEASE[code], '#696A5B', 16, '#ffffff');
-      const farmRow = `<div class="legend-row"><span class="swatch" style="border-radius:0">${farmSvg(14)}</span>Your farm (only you see it)</div>`;
+      const otherFarm = OTHER_FARM[theme()];
+      const farmRow = `<div class="legend-row"><span class="swatch" style="border-radius:0">${farmSvg(14)}</span>Your farm</div>` +
+        `<div class="legend-row"><span class="swatch" style="box-sizing:border-box;border:2px dashed ${otherFarm};background:${otherFarm}1A"></span>Other farmers' farms</div>`;
       if (currentView === 'heat') {
         const stops = RAMP[theme()].map(([t, c]) => `${c} ${t * 100}%`).join(', ');
         const hatch = HATCH[theme()];
@@ -1237,15 +1259,16 @@
       fitToLayer();
     }
 
-    /** Called by MapFragment with { stats?, farms?, reports? }; missing keys keep their last value. */
+    /** Called by MapFragment with { stats?, farms?, otherFarms?, reports? }; missing keys keep their last value. */
     window.updateMapData = function (payload) {
       try {
         if (!payload) return;
         if (payload.stats) latestStats = payload.stats;
         if (payload.farms) latestFarms = payload.farms;
+        if (payload.otherFarms) latestOtherFarms = payload.otherFarms;
         if (payload.reports) latestReports = payload.reports;
         render();
-        if (payload.farms) renderFarms();
+        if (payload.farms || payload.otherFarms) renderFarms();
       } catch (e) {
         console.error('Error updating map data: ' + e);
       }
