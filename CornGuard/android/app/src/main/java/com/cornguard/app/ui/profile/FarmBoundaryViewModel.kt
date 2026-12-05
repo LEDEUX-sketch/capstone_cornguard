@@ -1,6 +1,5 @@
 package com.cornguard.app.ui.profile
 
-import android.location.LocationManager
 import android.os.SystemClock
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -30,8 +29,8 @@ data class BoundaryUiState(
     val position: GeoPoint? = null,
     val accuracyM: Float? = null,
     /**
-     * The latest fix came from satellite GPS. False = only a rough Wi-Fi / mobile-network position so
-     * far, which is shown on the map but never kept as a boundary point.
+     * The latest fix came from GPS or Google's fused location (LocationHelper.isPreciseSource). False =
+     * only a rough Wi-Fi / mobile-network position so far, shown on the map but never kept as a point.
      */
     val satellite: Boolean = false,
     /** No satellite fix after [FarmBoundaryViewModel.SLOW_GPS_MS]: tell the farmer to go outside. */
@@ -96,7 +95,7 @@ class FarmBoundaryViewModel : ViewModel() {
                     _state.update { it.copy(gpsFailed = true) }
                 }
                 .collect { fix ->
-                    val satellite = fix.provider == LocationManager.GPS_PROVIDER
+                    val satellite = ServiceLocator.locationHelper.isPreciseSource(fix)
                     val now = SystemClock.elapsedRealtime()
                     if (satellite) {
                         lastSatelliteAt = now
@@ -106,7 +105,7 @@ class FarmBoundaryViewModel : ViewModel() {
                     }
                     val point = GeoPoint(fix.latitude, fix.longitude)
                     val accuracy = if (fix.hasAccuracy()) fix.accuracy else null
-                    // Only satellite fixes become boundary points; network positions are too coarse.
+                    // Only GPS/fused fixes become boundary points (if accurate enough); network-only ones never.
                     if (satellite && _state.value.phase == BoundaryPhase.RECORDING) recording.offer(point, accuracy)
                     _state.update {
                         it.copy(

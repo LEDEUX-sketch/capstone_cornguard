@@ -166,6 +166,8 @@ dependencies {
     implementation(platform(libs.firebase.bom))
     implementation(libs.firebase.messaging.ktx)
     implementation(libs.kotlinx.coroutines.play.services)
+    // Fused location (GPS + Wi-Fi/cell) for walking a farm boundary: faster, steadier fixes than raw GPS.
+    implementation(libs.play.services.location)
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
