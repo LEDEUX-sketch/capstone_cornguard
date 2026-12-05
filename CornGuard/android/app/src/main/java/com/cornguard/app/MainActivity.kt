@@ -15,6 +15,7 @@ import androidx.navigation.ui.setupWithNavController
 import com.cornguard.app.databinding.ActivityMainBinding
 import com.cornguard.app.di.ServiceLocator
 import com.cornguard.app.permissions.AppPermission
+import com.cornguard.app.ui.auth.AuthFragment
 import com.cornguard.app.ui.community.CommunityFragment
 import com.cornguard.app.ui.onboarding.OnboardingDialogFragment
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -48,9 +49,10 @@ class MainActivity : AppCompatActivity() {
         val navController = navHostFragment.navController
         binding.bottomNavigationView.setupWithNavController(navController)
         navController.addOnDestinationChangedListener { _, destination, _ ->
-            // The farm boundary recorder needs the whole screen (map + controls above the keyboard).
+            // The farm boundary recorder needs the whole screen (map + controls above the keyboard);
+            // the sign-in screen is shown on its own, as the first screen of a signed-out launch.
             binding.bottomNavigationView.visibility =
-                if (destination.id == R.id.farmBoundaryFragment) android.view.View.GONE else android.view.View.VISIBLE
+                if (destination.id in FULL_SCREEN) android.view.View.GONE else android.view.View.VISIBLE
             if (destination.id in HOME_CHILDREN) {
                 binding.bottomNavigationView.menu.findItem(R.id.homeFragment).isChecked = true
             }
@@ -58,7 +60,16 @@ class MainActivity : AppCompatActivity() {
 
         observeConnectivity()
         observeOnboarding()
-        if (savedInstanceState == null) handleNotificationIntent(intent)
+        if (savedInstanceState == null) {
+            // Signed out (a fresh install, or after Sign out): open on Sign in / Create account, over
+            // Home. "Not now" or signing in goes to Home, so offline scanning without an account
+            // still works; the phone's Back closes the app. The cached session is read here, so a signed-in farmer never
+            // sees it flash, even offline.
+            if (ServiceLocator.authRepository.getCurrentUser() == null) {
+                navController.navigate(R.id.authFragment, bundleOf(AuthFragment.ARG_AT_LAUNCH to true))
+            }
+            handleNotificationIntent(intent)
+        }
     }
 
     /** Opens a bottom-bar tab as if it were tapped (Home's cards use this). */
@@ -155,5 +166,7 @@ class MainActivity : AppCompatActivity() {
         private const val PREFS_PERMISSIONS = "permissions"
         private const val KEY_ASKED_NOTIFICATIONS = "asked_notifications"
         private val HOME_CHILDREN = setOf(R.id.notificationsFragment, R.id.profileFragment)
+        /** Screens shown without the bottom bar. */
+        private val FULL_SCREEN = setOf(R.id.farmBoundaryFragment, R.id.authFragment)
     }
 }

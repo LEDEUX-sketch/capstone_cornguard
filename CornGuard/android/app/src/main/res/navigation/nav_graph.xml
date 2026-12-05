@@ -58,12 +58,18 @@
         android:label="@string/notifications_title"
         tools:layout="@layout/fragment_notifications" />
 
-    <!-- Reached from any online-only screen's sign-in prompt; never the start destination. -->
+    <!-- Opened over Home at a signed-out launch (MainActivity), and from any online-only screen's
+         sign-in prompt. Not the start destination, so "Not now" and a finished sign-in pop back to Home. -->
     <fragment
         android:id="@+id/authFragment"
         android:name="com.cornguard.app.ui.auth.AuthFragment"
         android:label="@string/auth_signin_action"
-        tools:layout="@layout/fragment_auth" />
+        tools:layout="@layout/fragment_auth">
+        <argument
+            android:name="atLaunch"
+            android:defaultValue="false"
+            app:argType="boolean" />
+    </fragment>
 
     <fragment
         android:id="@+id/profileFragment"

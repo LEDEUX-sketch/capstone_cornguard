@@ -5,6 +5,7 @@ import android.text.method.PasswordTransformationMethod
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import androidx.activity.addCallback
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.viewModels
 import androidx.lifecycle.Lifecycle
@@ -47,6 +48,19 @@ class AuthFragment : Fragment() {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+
+        // Opened as the first screen of a signed-out launch: the phone's Back closes the app instead of
+        // showing Home underneath ("Not now" is the way to Home). On the code step it returns to the form.
+        if (arguments?.getBoolean(ARG_AT_LAUNCH) == true) {
+            requireActivity().onBackPressedDispatcher.addCallback(viewLifecycleOwner) {
+                if (viewModel.uiState.value.codeSentTo != null) {
+                    binding.codeInput.text = null
+                    viewModel.cancelCode()
+                } else {
+                    requireActivity().finish()
+                }
+            }
+        }
 
         binding.authToggleModeButton.setOnClickListener {
             if (viewModel.uiState.value.codeSentTo != null) {
@@ -268,5 +282,10 @@ class AuthFragment : Fragment() {
         super.onDestroyView()
         areaFields = null
         _binding = null
+    }
+
+    companion object {
+        /** Set by MainActivity when this is the first screen of a signed-out launch (Back closes the app). */
+        const val ARG_AT_LAUNCH = "atLaunch"
     }
 }
