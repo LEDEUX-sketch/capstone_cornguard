@@ -1701,6 +1701,7 @@ a:hover { text-decoration: underline; text-underline-offset: 2px; }
 .panel-search-name { font-weight: 600; color: var(--text); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .panel-search-meta { flex: none; font-size: 12px; color: var(--text-3); white-space: nowrap; }
 .panel-search-results li.panel-search-empty { color: var(--text-3); cursor: default; }
+.panel-search-results li.panel-search-group { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
 
 /* Search button on the collapsed strip: opens the panel with the search focused. */
 .baseline-panel-strip-search {

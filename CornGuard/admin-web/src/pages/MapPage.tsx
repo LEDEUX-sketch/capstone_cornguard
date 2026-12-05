@@ -1,5 +1,5 @@
 import { useQuery } from 'convex/react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { MapContainer, TileLayer, GeoJSON, ZoomControl, useMap } from 'react-leaflet';
 import { api } from '../convex';
 // More detailed than the app's copy (philippines-json-maps "hires", same barangay names); rebuilt
@@ -25,8 +25,15 @@ import { Icon } from '../components/Icon';
 import {
   buildLocationIndex,
   searchLocations,
+  searchOnline,
   NO_LOCATION_MESSAGE,
+  OFFLINE_MESSAGE,
+  SEARCHING_MESSAGE,
+  ONLINE_HEADER,
+  ONLINE_MIN_CHARS,
+  ONLINE_DEBOUNCE_MS,
   type LocationEntry,
+  type OnlinePlace,
 } from '../locationSearch';
 import {
   EMPTY_FILTERS,
@@ -104,14 +111,14 @@ function Legend({ theme, showHeat, showFarms, baseline }: { theme: Theme; showHe
       const farmSwatch = (fill: string, dashed = false) =>
         `<span class="swatch" style="box-sizing:border-box;background:${fill};border:1px ${dashed ? 'dashed' : 'solid'} ${NEUTRAL};border-radius:2px"></span>`;
       const farmRows = showFarms ? `
-          <h4>Farm areas (simulated demo)</h4>
+          <h4>Farm areas</h4>
           ${showHeat ? `
           <div class="legend-caption">Each farm shows the outbreak level, in its barangay, of the diseases shared from it.</div>
           ${(['severe', 'moderate', 'mild'] as const).map((tier) =>
             `<div class="legend-row">${farmSwatch(TIER_COLOR[tier])}${tier[0].toUpperCase() + tier.slice(1)}</div>`).join('')}
           <div class="legend-row">${farmSwatch(TIER_COLOR.review, true)}Under review</div>` : ''}
           <div class="legend-row">${farmSwatch(theme === 'dark' ? '#cfc9b8' : '#f3efe4')}${showHeat ? 'No disease shared' : 'Farm area'}</div>
-          <div class="legend-caption">Made-up areas for demonstration, not real farms. Click one for its card and impact zone.</div>` : '';
+          <div class="legend-caption">Click a farm for its card and impact zone.</div>` : '';
       const heatRows = showHeat && !showFarms ? `
           <h4>Outbreak level · last 7 days</h4>
           <div class="legend-ramp" style="background: linear-gradient(90deg, ${stops})"></div>
@@ -383,7 +390,8 @@ function highlightStyle(satellite: boolean): L.PathOptions {
 
 /**
  * Search field at the top of the Baselines panel: finds a barangay or municipality from the bundled
- * boundary file, outlines it and flies to it (same matching and behaviour as the app's map search in
+ * boundary file, outlines it and flies to it; below those, other places in the Philippines found
+ * online, which it flies to and marks (same matching and behaviour as the app's map search in
  * outbreak-map.html). A barangay pick also tells the panel (`onPick`) so it can open that area's
  * baselines. Lives outside the MapContainer, so Leaflet's own keyboard handlers (arrow keys pan the
  * map) never see the input's events.
@@ -414,8 +422,53 @@ function LocationSearch({
   const inputRef = useRef<HTMLInputElement>(null);
   const highlighted = highlightRef;
   const pendingPopup = useRef<(() => void) | null>(null);
-  const results = useMemo(() => searchLocations(index, query), [index, query]);
+  const local = useMemo(() => searchLocations(index, query), [index, query]);
+  // Online part, for `onlineFor` (the query it was fetched for).
+  const [online, setOnline] = useState<OnlinePlace[]>([]);
+  const [onlineFor, setOnlineFor] = useState('');
+  const [onlineStatus, setOnlineStatus] = useState<'idle' | 'loading' | 'done' | 'failed'>('idle');
+  const placeMarker = useRef<L.CircleMarker | null>(null);
+  const results: (LocationEntry | OnlinePlace)[] = useMemo(
+    () => (onlineFor === query.trim() ? [...local, ...online] : local),
+    [local, online, onlineFor, query],
+  );
   const listId = 'location-search-results';
+
+  useEffect(() => {
+    const q = query.trim();
+    setOnline([]);
+    setOnlineFor(q);
+    if (picked || q.length < ONLINE_MIN_CHARS) {
+      setOnlineStatus('idle');
+      return;
+    }
+    if (!navigator.onLine) {
+      setOnlineStatus('failed');
+      return;
+    }
+    setOnlineStatus('loading');
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => {
+      searchOnline(q, ctrl.signal)
+        .then((found) => {
+          setOnline(found);
+          setOnlineStatus('done');
+        })
+        .catch(() => {
+          if (!ctrl.signal.aborted) setOnlineStatus('failed');
+        });
+    }, ONLINE_DEBOUNCE_MS);
+    return () => {
+      clearTimeout(timer);
+      ctrl.abort();
+    };
+  }, [query, picked]);
+
+  const clearPlaceMarker = () => {
+    placeMarker.current?.remove();
+    placeMarker.current = null;
+  };
+  useEffect(() => clearPlaceMarker, []);
 
   useEffect(() => {
     if (autoFocus) inputRef.current?.focus();
@@ -428,10 +481,37 @@ function LocationSearch({
     pendingPopup.current = null;
   };
 
-  const select = (entry: LocationEntry) => {
+  const selectOnline = (place: OnlinePlace) => {
+    if (!map) return;
+    clearHighlight();
+    clearPlaceMarker();
+    map.closePopup();
+    placeMarker.current = L.circleMarker([place.lat, place.lng], {
+      radius: 8, color: '#ffffff', weight: 3, fillColor: '#2563eb', fillOpacity: 1,
+    })
+      .bindTooltip(place.label, { direction: 'top', offset: [0, -8] })
+      .addTo(map);
+    const bounds = place.bounds ? L.latLngBounds(place.bounds) : null;
+    if (bounds && bounds.isValid() && !bounds.getNorthEast().equals(bounds.getSouthWest())) {
+      map.flyToBounds(bounds, { padding: [40, 40], maxZoom: 15 });
+    } else {
+      map.flyTo([place.lat, place.lng], 15);
+    }
+    setQuery(place.meta ? `${place.label}, ${place.meta}` : place.label);
+    setPicked(true);
+    setOpen(false);
+    inputRef.current?.blur();
+  };
+
+  const select = (entry: LocationEntry | OnlinePlace) => {
+    if (entry.kind === 'online') {
+      selectOnline(entry);
+      return;
+    }
     const group = layerRef.current;
     if (!map || !group) return;
     clearHighlight();
+    clearPlaceMarker();
     const matches: L.Polygon[] = [];
     group.eachLayer((layer: any) => {
       const p = layer.feature?.properties;
@@ -479,6 +559,7 @@ function LocationSearch({
   // Empties the field; the highlight and popup go with it.
   const clear = () => {
     clearHighlight();
+    clearPlaceMarker();
     map?.closePopup();
     setQuery('');
     setPicked(false);
@@ -512,8 +593,8 @@ function LocationSearch({
           ref={inputRef}
           type="text"
           value={query}
-          placeholder="Search barangay or municipality"
-          aria-label="Search barangay or municipality"
+          placeholder="Search barangay, town or place"
+          aria-label="Search barangay, town or place"
           role="combobox"
           aria-expanded={showList}
           aria-controls={listId}
@@ -537,12 +618,12 @@ function LocationSearch({
       </label>
       {showList && (
         <ul className="panel-search-results" role="listbox" id={listId}>
-          {results.length === 0 ? (
-            <li className="panel-search-empty">{NO_LOCATION_MESSAGE}</li>
-          ) : (
-            results.map((r, i) => (
+          {results.map((r, i) => (
+            <Fragment key={r.key}>
+              {r.kind === 'online' && i === local.length && local.length > 0 && (
+                <li className="panel-search-empty panel-search-group">{ONLINE_HEADER}</li>
+              )}
               <li
-                key={r.key}
                 role="option"
                 aria-selected={i === active}
                 className={i === active ? 'active' : undefined}
@@ -554,10 +635,19 @@ function LocationSearch({
                 onMouseEnter={() => setActive(i)}
               >
                 <span className="panel-search-name">{r.label}</span>
-                <span className="panel-search-meta">{r.kind === 'municipality' ? 'Municipality' : r.municipality}</span>
+                <span className="panel-search-meta">
+                  {r.kind === 'online' ? r.meta : r.kind === 'municipality' ? 'Municipality' : r.municipality}
+                </span>
               </li>
-            ))
-          )}
+            </Fragment>
+          ))}
+          {onlineStatus === 'loading' ? (
+            <li className="panel-search-empty">{SEARCHING_MESSAGE}</li>
+          ) : onlineStatus === 'failed' && local.length === 0 ? (
+            <li className="panel-search-empty">{OFFLINE_MESSAGE}</li>
+          ) : results.length === 0 && (onlineStatus === 'done' || query.trim().length < ONLINE_MIN_CHARS) ? (
+            <li className="panel-search-empty">{NO_LOCATION_MESSAGE}</li>
+          ) : null}
         </ul>
       )}
     </div>
@@ -952,21 +1042,14 @@ export default function MapPage() {
   };
   const barangayHeat = showHeat && !showFarms;
   // Farms walked with GPS in the app, drawn as their real outline wherever they are (also outside
-  // Bukidnon on a demo build). On by default.
-  const [showWalked, setShowWalked] = useState(true);
-  const walkedFarms = useQuery(api.admin.walkedFarms, showWalked ? {} : 'skip') as WalkedFarm[] | undefined;
-  const walkedAreas = useMemo(() => (showWalked ? walkedFarms ?? [] : []).map(walkedToArea), [showWalked, walkedFarms]);
+  // Bukidnon on a demo build). Part of the same "Farm areas" layer as the demo areas.
+  const walkedFarms = useQuery(api.admin.walkedFarms, showFarms ? {} : 'skip') as WalkedFarm[] | undefined;
+  const walkedAreas = useMemo(() => (showFarms ? walkedFarms ?? [] : []).map(walkedToArea), [showFarms, walkedFarms]);
   // Every farm drawn on the map: walked farms first (on top in the card's nearest list), then demo areas.
   const farmAreas = useMemo(
     () => [...walkedAreas, ...(showFarms ? demoAreas ?? [] : [])],
     [walkedAreas, showFarms, demoAreas],
   );
-  const zoomToWalkedFarms = () => {
-    if (!map || !walkedAreas.length) return;
-    const b = L.latLngBounds([]);
-    walkedAreas.forEach((a) => a.coordinates[0].forEach(([lng, lat]) => b.extend([lat, lng])));
-    if (b.isValid()) map.flyToBounds(b, { padding: [40, 40], maxZoom: 18 });
-  };
 
   // Grouped per barangay for the polygon popup, and keyed per barangay+disease so each
   // dot picks up the tier for its own disease rather than the barangay's worst.
@@ -1217,19 +1300,9 @@ export default function MapPage() {
         <fieldset className="map-layers">
           <legend className="sr-only">Map layers</legend>
           <label><input type="checkbox" checked={showHeat} onChange={(e) => setShowHeat(e.target.checked)} /> Heat</label>
-          <label title="Made-up farm areas for demonstration (D-13), coloured per farm. Off: heat per barangay.">
-            <input type="checkbox" checked={showFarms} onChange={(e) => setShowFarms(e.target.checked)} /> Demo farm areas (simulated)
-            {showFarms && demoAreas === undefined && <span className="map-popup-muted"> · loading…</span>}
-            {showFarms && demoAreas?.length === 0 && <span className="map-popup-muted"> · none loaded</span>}
-          </label>
-          <label title="Farm outlines farmers walked with GPS in the app (My Farms), wherever they were walked.">
-            <input type="checkbox" checked={showWalked} onChange={(e) => setShowWalked(e.target.checked)} /> Walked farms
-            {showWalked && walkedFarms === undefined && <span className="map-popup-muted"> · loading…</span>}
-            {showWalked && walkedFarms?.length === 0 && <span className="map-popup-muted"> · none yet</span>}
-            {showWalked && !!walkedFarms?.length && (
-              <> · <button type="button" className="link-button" onClick={zoomToWalkedFarms}>zoom to {walkedFarms.length}</button></>
-            )}
-          </label>
+          <label title="Farm outlines walked with GPS in the app (My Farms) plus the demonstration farm areas (D-13), coloured per farm. Off: heat per barangay.">
+            <input type="checkbox" checked={showFarms} onChange={(e) => setShowFarms(e.target.checked)} /> Farm areas
+            {showFarms && (demoAreas === undefined || walkedFarms === undefined) && <span className="map-popup-muted"> · loading…</span>}          </label>
           <label title="Show the OpenStreetMap street map under the barangay boundaries.">
             <input type="checkbox" checked={streetTiles} onChange={(e) => setStreetTiles(e.target.checked)} /> Street map
           </label>
@@ -1416,7 +1489,7 @@ export default function MapPage() {
             within a level the colour deepens as more farms report. A barangay shows its hottest disease
             (narrow it with the filter), still-collecting barangays are hatched, and the colour describes the
             whole barangay, not where the farms are. Scans are shared only from a farmer's own registered
-            farm, so a report's place is that farm: see it on <strong>Walked farms</strong>. Following the WHO and DA-BPI definitions of an outbreak
+            farm, so a report's place is that farm: see it on <strong>Farm areas</strong>. Following the WHO and DA-BPI definitions of an outbreak
             (disease above its normal level), each barangay first <strong>collects data</strong>: until it has
             at least 4 weeks since its first verified scan and 10 verified scans of any kind (healthy included),
             its outbreak status is <strong>Undetermined</strong> and no alerts are sent. After that, the
@@ -1455,9 +1528,10 @@ export default function MapPage() {
             </li>
           </ul>
           <p>
-            <strong>Demo farm areas (simulated)</strong> are made-up farm outlines on real farmland, 3–5 in each
-            Bukidnon barangay that has farmland, for demonstrating farm-level monitoring (D-13). They are not
-            real farms and never count toward outbreak levels or alerts. While the layer is on, each farm is
+            <strong>Farm areas</strong> shows the farms farmers walked with GPS in the app (My Farms), plus
+            demonstration outlines on real farmland, 3–5 in each Bukidnon barangay that has farmland, for
+            demonstrating farm-level monitoring (D-13). The demonstration outlines are not real farms and never
+            count toward outbreak levels or alerts. While the layer is on, each farm is
             coloured by the outbreak level, in its barangay, of the diseases shared from it (sample reports;
             a sample level where the barangay has no level yet) and barangays show as outlines. Click a farm for
             its card and an impact zone of 500 m to 5 km, which lists the farms and barangays inside the circle
