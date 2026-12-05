@@ -8,16 +8,10 @@
     android:background="@color/cg_bg"
     android:orientation="vertical">
 
-    <TextView
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:background="@color/cg_surface"
-        android:paddingHorizontal="24dp"
-        android:paddingTop="28dp"
-        android:paddingBottom="24dp"
-        android:text="@string/profile_title"
-        android:textAppearance="@style/TextAppearance.CornGuard.ScreenTitle"
-        android:textSize="30sp" />
+    <!-- Back arrow + title, like Notifications (the other screen opened from Home). -->
+    <include
+        android:id="@+id/profileHeader"
+        layout="@layout/view_screen_header" />
 
     <View
         android:layout_width="match_parent"

@@ -47,6 +47,9 @@ class ProfileFragment : Fragment() {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+        binding.profileHeader.headerTitle.setText(R.string.profile_title)
+        // Settings is always opened on top of another screen (Home, Scan, a result): back returns there.
+        binding.profileHeader.headerBackButton.setOnClickListener { findNavController().navigateUp() }
         binding.profileFarmsRecyclerView.layoutManager = LinearLayoutManager(requireContext())
         binding.profileFarmsRecyclerView.adapter = farmAdapter
 
