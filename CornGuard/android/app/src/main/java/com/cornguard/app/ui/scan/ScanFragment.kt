@@ -61,8 +61,11 @@ import kotlinx.coroutines.withContext
  *
  * In-app camera with a fixed leaf box ([LeafCameraController], [LeafBoxOverlayView]): the farmer puts
  * one leaf in a square at the centre of the preview. A few times a second the box is checked live:
- * the corn gate on the box ("Corn leaf detected") and photo quality ([LeafQuality]: sharpness,
- * light, glare, holding still), with unclear parts of the box shaded and one hint shown. There is no
+ * the corn gate ("Corn leaf detected") and photo quality ([LeafQuality]: sharpness,
+ * light, glare, holding still), with unclear parts of the box shaded and one hint shown. Anything
+ * that isn't corn is ignored: no shading or photo advice, only "Looking for a corn leaf…", and a
+ * photo that fails the corn check after it is taken is deleted while the camera keeps looking
+ * (no error, nothing analysed or saved). There is no
  * shutter button: once the checks pass on a few checks in a row ([AutoCapture]), the photo is taken
  * by itself. The corn gate checks both the whole view and the box (a close-up alone lets other
  * plants' leaves through, see [checkAll]). Only the box is classified and saved, because soil, sky and hands
@@ -246,6 +249,7 @@ class ScanFragment : Fragment() {
         b.scanBoxOverlay.boxFraction = config.boxFraction
         b.scanBoxOverlay.boxCenterY = config.boxCenterY
         b.scanBoxOverlay.clear()
+        b.scanCameraLegend.visibility = View.INVISIBLE
         b.scanCameraHint.setText(R.string.scan_camera_starting)
         autoCapture = AutoCapture(config.autoCaptureReadyChecks)
         b.scanCameraLayer.visibility = View.VISIBLE
@@ -277,10 +281,17 @@ class ScanFragment : Fragment() {
         val decision = status.decision
         val auto = autoCapture ?: return
         val takeNow = auto.onCheck(decision)
-        b.scanBoxOverlay.show(status.quality.cells, ready = decision.canCapture && decision.hint == CaptureHint.READY)
+        // Not corn = ignored: no shaded cells and no photo advice, only "looking for a corn leaf".
+        // The quality grid appears once a corn leaf is in the box.
+        if (decision.cornDetected) {
+            b.scanBoxOverlay.show(status.quality.cells, ready = decision.canCapture && decision.hint == CaptureHint.READY)
+        } else {
+            b.scanBoxOverlay.clear()
+        }
+        b.scanCameraLegend.visibility = if (decision.cornDetected) View.VISIBLE else View.INVISIBLE
         b.scanCameraHint.setText(
             when (decision.hint) {
-                CaptureHint.NOT_CORN -> if (decision.canCapture) R.string.scan_camera_ready_unsure else R.string.scan_camera_not_corn
+                CaptureHint.NOT_CORN -> R.string.scan_camera_not_corn
                 CaptureHint.TOO_DARK -> R.string.scan_camera_too_dark
                 CaptureHint.GLARE -> R.string.scan_camera_glare
                 CaptureHint.HOLD_STILL -> R.string.scan_camera_hold_still
@@ -303,8 +314,8 @@ class ScanFragment : Fragment() {
     }
 
     /**
-     * Taken by itself once the leaf box is ready ([AutoCapture]): the photo, then the GPS/farm check,
-     * then the box crop goes to the gate and the model.
+     * Taken by itself once the leaf box is ready ([AutoCapture]): the photo, then the corn gate (a
+     * non-corn photo is dropped and the camera keeps looking), then the GPS/farm check, then the model.
      */
     private fun takeLivePhoto() {
         val controller = camera ?: return
@@ -314,7 +325,8 @@ class ScanFragment : Fragment() {
         val dir = File(requireContext().cacheDir, "scan_capture").apply { mkdirs() }
         dir.listFiles()?.forEach { it.delete() }
         val file = File(dir, "capture_$takenAt.jpg")
-        setProcessing(true)
+        // "Taking the photo…", not "Analyzing": it may still turn out not to be corn and be dropped.
+        setProcessing(true, R.string.scan_camera_capturing)
         controller.takePhoto(
             file,
             onSaved = { saved -> onLivePhoto(saved, takenAt, config) },
@@ -333,19 +345,44 @@ class ScanFragment : Fragment() {
             val photo = withContext(Dispatchers.IO) {
                 runCatching { ScanImageDecoder.decode(requireContext().contentResolver, Uri.fromFile(file)) }.getOrNull()
             }
-            closeLiveCamera()
             if (photo == null) {
+                closeLiveCamera()
                 setProcessing(false)
                 showError(getString(R.string.scan_invalid_image))
                 return@launch
             }
             val leaf = withContext(Dispatchers.Default) { LeafCameraController.cropToBox(photo, config.boxFraction, config.boxCenterY) }
-            setProcessing(false)
-            val taken = resolveCapture(takenAt) ?: return@launch
             // As in the live check: the whole photo AND the box must look like corn. The box alone is a
             // close-up, on which the gate takes other plants' leaves for corn (CornGate.checkAll).
-            analyze(gateViews = listOf(photo, leaf), leaf = leaf, taken = taken)
+            // Not corn = ignored: the photo is deleted and the camera keeps looking, with no error and
+            // nothing analysed or saved. (A gate error is left to analyze(), which reports it.)
+            val gate = ServiceLocator.cornGate
+            val isCorn = gate == null || withContext(Dispatchers.Default) {
+                runCatching { gate.checkAll(photo, leaf).isCorn }.getOrDefault(true)
+            }
+            if (!isCorn) {
+                file.delete()
+                resumeLiveCamera()
+                return@launch
+            }
+            closeLiveCamera()
+            setProcessing(false)
+            val taken = resolveCapture(takenAt) ?: return@launch
+            analyze(gateViews = emptyList(), leaf = leaf, taken = taken)
         }
+    }
+
+    /** Back to looking for a corn leaf after a dropped photo, if the camera is still open. */
+    private fun resumeLiveCamera() {
+        setProcessing(false)
+        val b = _binding ?: return
+        if (b.scanCameraLayer.visibility != View.VISIBLE) return
+        b.scanBoxOverlay.clear()
+        b.scanCameraLegend.visibility = View.INVISIBLE
+        b.scanCameraHint.setText(R.string.scan_camera_not_corn)
+        b.scanCameraHint.setTextColor(0xFFFFFFFF.toInt())
+        autoCapture?.reset()
+        camera?.pause(false)
     }
 
     private fun launchCamera() {
@@ -469,7 +506,10 @@ class ScanFragment : Fragment() {
         analyze(gateViews = listOf(photo), leaf = leaf, taken = taken)
     }
 
-    /** [gateViews]: what the corn gate checks; every view must pass ([checkAll]). */
+    /**
+     * [gateViews]: what the corn gate checks; every view must pass ([checkAll]). Empty = already
+     * checked (the in-app camera gates before closing, so non-corn photos never get here).
+     */
     private fun analyze(gateViews: List<Bitmap>, leaf: Bitmap, taken: Capture) {
         clearError()
         setProcessing(true)
@@ -478,7 +518,8 @@ class ScanFragment : Fragment() {
             // is never saved to history, and never opens the result sheet.
             val outcome = withContext(Dispatchers.Default) {
                 runCatching {
-                    val gate = ServiceLocator.cornGate?.checkAll(*gateViews.toTypedArray())
+                    val gate = gateViews.takeIf { it.isNotEmpty() }
+                        ?.let { views -> ServiceLocator.cornGate?.checkAll(*views.toTypedArray()) }
                     if (gate != null && !gate.isCorn) {
                         ScanOutcome.NotCorn(gate)
                     } else {

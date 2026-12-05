@@ -51,8 +51,7 @@
     <string name="scan_camera_starting">Starting camera…</string>
     <string name="scan_camera_ready">Corn leaf detected. Hold still…</string>
     <string name="scan_camera_capturing">Taking the photo…</string>
-    <string name="scan_camera_ready_unsure">Not sure this is a corn leaf. Fill the box with one corn leaf.</string>
-    <string name="scan_camera_not_corn">Point the box at a corn leaf so the leaf fills it</string>
+    <string name="scan_camera_not_corn">Looking for a corn leaf…</string>
     <string name="scan_camera_too_dark">Too dark. Move to better light.</string>
     <string name="scan_camera_glare">Too bright. Move out of direct sunlight or shade the leaf.</string>
     <string name="scan_camera_hold_still">Hold still</string>
