@@ -3,9 +3,8 @@ package com.cornguard.app.ui.profile
 import android.os.SystemClock
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.cornguard.app.BuildConfig
 import com.cornguard.app.di.ServiceLocator
-import com.cornguard.app.location.BarangayResolver
+import com.cornguard.app.location.Area
 import com.cornguard.app.location.BoundaryRecording
 import com.cornguard.app.location.FarmGeometry
 import com.cornguard.app.location.GeoPoint
@@ -40,14 +39,14 @@ data class BoundaryUiState(
     val gapToStartM: Double = 0.0,
     /** Set once stopped: why it can't be saved, or null. */
     val problem: BoundaryRecording.Problem? = null,
-    /** Barangay the stopped boundary's middle lies in; null = outside Bukidnon (can't be saved). */
-    val barangay: BarangayResolver.Barangay? = null,
     /**
-     * The middle is outside Bukidnon. Normally the farm can't be saved; in a demo build
-     * ([BuildConfig.DEMO_FARMS_ANYWHERE]) the farmer picks the Bukidnon barangay it counts in
-     * ([chooseBarangay]). The boundary and its middle point stay where they were walked.
+     * Where the stopped boundary's middle is, filled in once after Stop: the Bukidnon barangay it
+     * lies in (offline), or elsewhere an online lookup ([com.cornguard.app.location.PlaceLookup]).
+     * Null while looking up. The farmer can correct it ([chooseArea]) before saving.
      */
-    val outsideBukidnon: Boolean = false,
+    val area: Area? = null,
+    /** The online lookup found nothing (offline, or no place name): the farmer types the area. */
+    val areaNotFound: Boolean = false,
     val resolving: Boolean = false,
     val saving: Boolean = false,
     val gpsFailed: Boolean = false,
@@ -56,7 +55,7 @@ data class BoundaryUiState(
 
 /**
  * Walks a farm boundary with GPS: [start] keeps the GPS on and adds a point every few metres
- * ([BoundaryRecording]); [stop] closes it and works out its barangay (offline, bundled boundaries);
+ * ([BoundaryRecording]); [stop] closes it and works out where it is (offline inside Bukidnon, online elsewhere);
  * [save] stores it on the phone (FarmRepository), from where it uploads once online. Lives in a
  * ViewModel so a screen rotation doesn't drop the walk.
  */
@@ -142,17 +141,21 @@ class FarmBoundaryViewModel : ViewModel() {
         if (problem != null) return
         viewModelScope.launch {
             val middle = FarmGeometry.centroid(points)
-            val barangay = withContext(Dispatchers.Default) {
+            val inBukidnon = withContext(Dispatchers.Default) {
                 ServiceLocator.barangayResolver.resolve(middle.lat, middle.lng)
             }
-            _state.update { it.copy(barangay = barangay, outsideBukidnon = barangay == null, resolving = false) }
+            val area = inBukidnon?.let { Area(it.name, it.municipality, it.province) }
+                ?: ServiceLocator.placeLookup.reverse(middle.lat, middle.lng)
+            _state.update {
+                if (it.phase != BoundaryPhase.STOPPED) it
+                else it.copy(area = area ?: Area("", "", ""), areaNotFound = area == null, resolving = false)
+            }
         }
     }
 
-    /** Demo builds only: the barangay a farm walked outside Bukidnon counts in. */
-    fun chooseBarangay(barangay: BarangayResolver.Barangay) {
-        if (!BuildConfig.DEMO_FARMS_ANYWHERE) return
-        _state.update { if (it.phase == BoundaryPhase.STOPPED && it.outsideBukidnon) it.copy(barangay = barangay) else it }
+    /** The farmer's correction of the farm's barangay / municipality / province (typed or picked). */
+    fun chooseArea(area: Area) {
+        _state.update { if (it.phase == BoundaryPhase.STOPPED && !it.resolving) it.copy(area = area) else it }
     }
 
     /** Throws the walk away (Start over). */
@@ -166,12 +169,13 @@ class FarmBoundaryViewModel : ViewModel() {
     /** [ownerUid] null = recorded on the Create Account form, for the account being made. */
     fun save(ownerUid: String?, name: String) {
         val current = _state.value
-        val barangay = current.barangay ?: return
+        val area = current.area?.let { Area(it.barangay.trim(), it.municipality.trim(), it.province.trim()) } ?: return
+        if (!area.isComplete) return
         if (current.phase != BoundaryPhase.STOPPED || current.problem != null || current.saving) return
         _state.update { it.copy(saving = true, saveFailed = false) }
         viewModelScope.launch {
             val result = runCatching {
-                ServiceLocator.farmRepository.recordFarm(ownerUid, name, barangay, current.points)
+                ServiceLocator.farmRepository.recordFarm(ownerUid, name, area, current.points)
             }
             _state.update {
                 if (result.isSuccess) it.copy(saving = false, phase = BoundaryPhase.SAVED)

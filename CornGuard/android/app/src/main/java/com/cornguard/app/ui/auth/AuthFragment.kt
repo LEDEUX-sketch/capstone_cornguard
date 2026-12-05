@@ -15,6 +15,7 @@ import com.cornguard.app.R
 import com.cornguard.app.databinding.FragmentAuthBinding
 import com.cornguard.app.di.ServiceLocator
 import com.cornguard.app.location.BarangayResolver
+import com.cornguard.app.permissions.LocationAccessGate
 import com.cornguard.app.ui.common.BarangayPickerBottomSheet
 import com.cornguard.app.ui.profile.FarmBoundaryFragment
 import kotlinx.coroutines.launch
@@ -30,6 +31,7 @@ class AuthFragment : Fragment() {
     private var _binding: FragmentAuthBinding? = null
     private val binding get() = _binding!!
     private val viewModel: AuthViewModel by viewModels()
+    private val locationGate = LocationAccessGate(this)
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -52,18 +54,28 @@ class AuthFragment : Fragment() {
             viewModel.setMode(newMode)
         }
 
+        // Forgot password: same email field; the password field comes back for the new password.
+        binding.authForgotPasswordButton.setOnClickListener {
+            binding.passwordInput.text = null
+            viewModel.setMode(AuthMode.RESET)
+        }
+
         binding.passwordToggle.setOnClickListener { setPasswordVisible(!passwordVisible) }
 
         // Optional here (required later, before the first saved scan): walk the farm boundary now. It
         // is saved on the phone without an owner and goes to this account once it signs in.
+        // Location is asked for here, with an explanation, before the walk screen opens.
         binding.authRecordFarmButton.setOnClickListener {
-            findNavController().navigate(R.id.farmBoundaryFragment, FarmBoundaryFragment.argsForNewAccount())
+            locationGate.request {
+                if (_binding != null) {
+                    findNavController().navigate(R.id.farmBoundaryFragment, FarmBoundaryFragment.argsForNewAccount())
+                }
+            }
         }
 
-        // Barangay + municipality come from the boundary list as a pair (same picker as Edit
-        // Profile), so a new account can't start with a mismatched area that scans then inherit.
-        binding.barangayInput.setOnClickListener { pickArea() }
-        binding.municipalityInput.setOnClickListener { pickArea() }
+        // The area is typed freely (any place). Inside Bukidnon the picker (same as Edit Profile) is the
+        // shortcut that fills the official barangay + municipality pair the outbreak map matches on.
+        binding.authPickAreaButton.setOnClickListener { pickArea() }
         childFragmentManager.setFragmentResultListener(BarangayPickerBottomSheet.RESULT, viewLifecycleOwner) { _, result ->
             binding.barangayInput.setText(result.getString(BarangayPickerBottomSheet.KEY_BARANGAY))
             binding.municipalityInput.setText(result.getString(BarangayPickerBottomSheet.KEY_MUNICIPALITY))
@@ -81,10 +93,15 @@ class AuthFragment : Fragment() {
 
         binding.authSubmitButton.setOnClickListener {
             if (viewModel.uiState.value.codeSentTo != null) {
-                viewModel.verifyCode(binding.codeInput.text.toString())
+                if (viewModel.uiState.value.mode == AuthMode.RESET) {
+                    viewModel.resetPassword(binding.codeInput.text.toString(), binding.passwordInput.text.toString())
+                } else {
+                    viewModel.verifyCode(binding.codeInput.text.toString())
+                }
                 return@setOnClickListener
             }
             when (viewModel.uiState.value.mode) {
+                AuthMode.RESET -> viewModel.requestPasswordReset(binding.emailInput.text.toString().trim())
                 AuthMode.SIGN_IN -> viewModel.signIn(
                     binding.emailInput.text.toString().trim(),
                     binding.passwordInput.text.toString()
@@ -155,7 +172,15 @@ class AuthFragment : Fragment() {
         binding.codeInput.visibility = if (awaitingCode) View.VISIBLE else View.GONE
         binding.codeNote.visibility = if (awaitingCode) View.VISIBLE else View.GONE
         binding.emailInput.visibility = if (awaitingCode) View.GONE else View.VISIBLE
-        binding.passwordFrame.visibility = if (awaitingCode) View.GONE else View.VISIBLE
+        val resetting = state.mode == AuthMode.RESET
+        // Reset: email first, then code + new password. Otherwise: email + password, then code only.
+        binding.passwordFrame.visibility = when {
+            resetting -> if (awaitingCode) View.VISIBLE else View.GONE
+            else -> if (awaitingCode) View.GONE else View.VISIBLE
+        }
+        binding.passwordInput.setHint(if (resetting) R.string.auth_new_password_hint else R.string.auth_password_hint)
+        binding.authForgotPasswordButton.visibility =
+            if (state.mode == AuthMode.SIGN_IN && !awaitingCode) View.VISIBLE else View.GONE
         if (awaitingCode) renderCodeStep(state) else renderForm(state)
 
         binding.authProgress.visibility = if (state.isLoading) View.VISIBLE else View.GONE
@@ -179,10 +204,12 @@ class AuthFragment : Fragment() {
 
     /** "Check your email": code field, Verify, Send a new code (after 60 s), Use a different email. */
     private fun renderCodeStep(state: AuthUiState) {
-        binding.authTitle.setText(R.string.auth_title_code)
-        binding.authSubtitle.text = getString(R.string.auth_code_sent, state.codeSentTo)
+        val resetting = state.mode == AuthMode.RESET
+        binding.authTitle.setText(if (resetting) R.string.auth_title_reset else R.string.auth_title_code)
+        binding.authSubtitle.text =
+            getString(if (resetting) R.string.auth_reset_code_sent else R.string.auth_code_sent, state.codeSentTo)
         binding.codeNote.setText(if (state.codeResent) R.string.auth_code_resent else R.string.auth_code_note)
-        binding.authSubmitButton.setText(R.string.auth_verify_action)
+        binding.authSubmitButton.setText(if (resetting) R.string.auth_reset_action else R.string.auth_verify_action)
         binding.authToggleModeButton.text = if (state.resendSeconds > 0) {
             getString(R.string.auth_resend_wait, state.resendSeconds)
         } else {
@@ -190,14 +217,23 @@ class AuthFragment : Fragment() {
         }
         binding.authToggleModeButton.isEnabled = state.resendSeconds == 0 && !state.isLoading
         binding.authSkipButton.setText(R.string.auth_use_other_email)
-        listOf(binding.displayNameInput, binding.barangayInput, binding.municipalityInput, binding.provinceInput, binding.authFarmGroup)
+        listOf(binding.displayNameInput, binding.barangayInput, binding.municipalityInput, binding.provinceInput, binding.authPickAreaButton, binding.authFarmGroup)
             .forEach { it.visibility = View.GONE }
     }
 
     private fun renderForm(state: AuthUiState) {
-        binding.authSubtitle.setText(R.string.auth_subtitle)
         binding.authSkipButton.setText(R.string.auth_skip_action)
         binding.authToggleModeButton.isEnabled = true
+        if (state.mode == AuthMode.RESET) {
+            binding.authTitle.setText(R.string.auth_title_reset)
+            binding.authSubtitle.setText(R.string.auth_reset_subtitle)
+            binding.authSubmitButton.setText(R.string.auth_reset_send_action)
+            binding.authToggleModeButton.setText(R.string.auth_back_to_signin)
+            listOf(binding.displayNameInput, binding.barangayInput, binding.municipalityInput, binding.provinceInput, binding.authPickAreaButton, binding.authFarmGroup)
+                .forEach { it.visibility = View.GONE }
+            return
+        }
+        binding.authSubtitle.setText(R.string.auth_subtitle)
         val isRegister = state.mode == AuthMode.REGISTER
         binding.authTitle.setText(if (isRegister) R.string.auth_title_register else R.string.auth_title_signin)
         binding.authSubmitButton.setText(if (isRegister) R.string.auth_register_action else R.string.auth_signin_action)
@@ -210,6 +246,7 @@ class AuthFragment : Fragment() {
         binding.barangayInput.visibility = registerFieldsVisibility
         binding.municipalityInput.visibility = registerFieldsVisibility
         binding.provinceInput.visibility = registerFieldsVisibility
+        binding.authPickAreaButton.visibility = registerFieldsVisibility
         binding.authFarmGroup.visibility = registerFieldsVisibility
     }
 

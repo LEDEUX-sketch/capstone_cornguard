@@ -184,6 +184,7 @@
     .search-name { font-weight: 600; }
     .search-meta { color: var(--text-2); text-align: right; }
     .search-results li.search-empty { color: var(--text-2); }
+    .search-results li.search-group { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
     button:focus { outline: none; }
     button:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
   </style>
@@ -879,11 +880,20 @@
     }
 
     // ---- Location search ----
-    // Searches only the bundled boundary file: every barangay plus every municipality derived
-    // from it, so it can never offer a place the map has no outline for.
+    // Bukidnon first, offline: every barangay plus every municipality in the bundled boundary file.
+    // Then any other place in the Philippines, online (OpenStreetMap via Photon). Only Bukidnon has
+    // outlines; an online result just flies there and drops a marker.
     // KEEP IN SYNC with admin-web/src/locationSearch.ts (matching) and MapPage.tsx (behaviour).
-    const NO_LOCATION_MESSAGE =
-      'Location not available — only barangays and municipalities in Bukidnon can be searched.';
+    const NO_LOCATION_MESSAGE = 'No places found.';
+    const OFFLINE_MESSAGE = 'Offline — only Bukidnon places can be searched.';
+    const SEARCHING_MESSAGE = 'Searching other places…';
+    const ONLINE_HEADER = 'Other places (online)';
+    const PHOTON_URL = 'https://photon.komoot.io/api/';
+    /** Philippines, as minLon,minLat,maxLon,maxLat. */
+    const PH_BBOX = '116.9,4.5,126.7,21.3';
+    const ONLINE_MIN_CHARS = 3;
+    const ONLINE_DEBOUNCE_MS = 350;
+    const ONLINE_LIMIT = 8;
     const SEARCH_LIMIT = 12;
     const KEYBOARD_CLOSE_MS = 800;
     let fullHeight = window.innerHeight;
@@ -964,6 +974,53 @@
         .map((m) => m.entry);
     }
 
+    /** Photon → [{kind:'online', label, meta, lat, lng, bounds}], Philippines only. */
+    async function searchOnline(query, signal) {
+      const url = PHOTON_URL + '?q=' + encodeURIComponent(query) + '&limit=' + (ONLINE_LIMIT * 2) +
+        '&lang=en&bbox=' + PH_BBOX;
+      const res = await fetch(url, { signal: signal });
+      if (!res.ok) throw new Error('search ' + res.status);
+      const body = await res.json();
+      const seen = {};
+      const out = [];
+      (body.features || []).forEach((f) => {
+        const p = f.properties || {};
+        const c = f.geometry && f.geometry.coordinates;
+        if (p.countrycode !== 'PH' || !p.name || !c) return;
+        const meta = [p.city || p.county || p.district, p.state]
+          .filter((x, i, a) => x && x !== p.name && a.indexOf(x) === i).join(', ');
+        const key = p.name + '|' + meta;
+        if (seen[key]) return;
+        seen[key] = true;
+        const e = p.extent; // [minLon, maxLat, maxLon, minLat]
+        out.push({
+          kind: 'online', label: p.name, meta: meta, lat: c[1], lng: c[0],
+          bounds: e && e.length === 4 ? L.latLngBounds([e[3], e[0]], [e[1], e[2]]) : null
+        });
+      });
+      return out.slice(0, ONLINE_LIMIT);
+    }
+
+    let placeMarker = null;
+    function clearPlaceMarker() {
+      if (placeMarker) { map.removeLayer(placeMarker); placeMarker = null; }
+    }
+
+    function selectOnlinePlace(entry) {
+      clearHighlight();
+      clearPlaceMarker();
+      map.closePopup();
+      placeMarker = L.circleMarker([entry.lat, entry.lng], {
+        radius: 8, color: '#ffffff', weight: 3, fillColor: '#2563eb', fillOpacity: 1
+      }).addTo(map).bindTooltip(entry.label, { direction: 'top', offset: [0, -8] });
+      const padding = { paddingTopLeft: [20, chrome.top + 70], paddingBottomRight: [20, chrome.bottom + 20] };
+      if (entry.bounds && entry.bounds.isValid() && !entry.bounds.getNorthEast().equals(entry.bounds.getSouthWest())) {
+        map.flyToBounds(entry.bounds, Object.assign({ maxZoom: 15 }, padding));
+      } else {
+        map.flyTo([entry.lat, entry.lng], 15);
+      }
+    }
+
     function clearHighlight() {
       const old = highlightedLayers;
       highlightedLayers = [];
@@ -993,13 +1050,13 @@
     searchControl.onAdd = function () {
       const div = L.DomUtil.create('div', 'search collapsed');
       div.innerHTML =
-        '<button type="button" class="search-toggle" aria-label="Search barangay or municipality">' +
+        '<button type="button" class="search-toggle" aria-label="Search barangay, town or place">' +
         '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"' +
         ' aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg>' +
         '</button>' +
         '<div class="search-box">' +
-        '<input type="text" placeholder="Search barangay or municipality"' +
-        ' aria-label="Search barangay or municipality" autocomplete="off" enterkeyhint="search" />' +
+        '<input type="text" placeholder="Search barangay, town or place"' +
+        ' aria-label="Search barangay, town or place" autocomplete="off" enterkeyhint="search" />' +
         '<button type="button" class="search-clear" aria-label="Close search">&times;</button>' +
         '</div>' +
         '<ul class="search-results" role="listbox" hidden></ul>';
@@ -1008,6 +1065,37 @@
       const clearButton = div.querySelector('.search-clear');
       const list = div.querySelector('.search-results');
       let results = [];
+      // Online part: results for onlineQuery; status 'idle' | 'loading' | 'done' | 'failed'.
+      let online = [];
+      let onlineQuery = '';
+      let onlineStatus = 'idle';
+      let onlineTimer = null;
+      let onlineAbort = null;
+
+      function scheduleOnline() {
+        clearTimeout(onlineTimer);
+        if (onlineAbort) { onlineAbort.abort(); onlineAbort = null; }
+        const q = input.value.trim();
+        online = [];
+        onlineQuery = q;
+        if (q.length < ONLINE_MIN_CHARS) { onlineStatus = 'idle'; return; }
+        if (!navigator.onLine) { onlineStatus = 'failed'; return; }
+        onlineStatus = 'loading';
+        onlineTimer = setTimeout(() => {
+          const ctrl = new AbortController();
+          onlineAbort = ctrl;
+          searchOnline(q, ctrl.signal).then((found) => {
+            if (ctrl.signal.aborted || onlineQuery !== q) return;
+            online = found;
+            onlineStatus = 'done';
+            showResults();
+          }).catch(() => {
+            if (ctrl.signal.aborted || onlineQuery !== q) return;
+            onlineStatus = 'failed';
+            showResults();
+          });
+        }, ONLINE_DEBOUNCE_MS);
+      }
 
       function expand() {
         div.classList.remove('collapsed');
@@ -1025,13 +1113,20 @@
           return;
         }
         results = searchLocations(input.value);
-        if (results.length === 0) {
+        const note = (text) => {
           const li = document.createElement('li');
           li.className = 'search-empty';
-          li.textContent = NO_LOCATION_MESSAGE;
+          li.textContent = text;
           list.appendChild(li);
-        }
-        results.forEach((entry) => {
+        };
+        const onlineHere = onlineQuery === input.value.trim() ? online : [];
+        results.concat(onlineHere).forEach((entry, i) => {
+          if (entry.kind === 'online' && i === results.length && results.length > 0) {
+            const li = document.createElement('li');
+            li.className = 'search-empty search-group';
+            li.textContent = ONLINE_HEADER;
+            list.appendChild(li);
+          }
           const li = document.createElement('li');
           li.setAttribute('role', 'option');
           const name = document.createElement('span');
@@ -1039,16 +1134,22 @@
           name.textContent = entry.label;
           const meta = document.createElement('span');
           meta.className = 'search-meta';
-          meta.textContent = entry.kind === 'municipality' ? 'Municipality' : entry.municipality;
+          meta.textContent = entry.kind === 'online' ? entry.meta
+            : entry.kind === 'municipality' ? 'Municipality' : entry.municipality;
           li.appendChild(name);
           li.appendChild(meta);
           li.addEventListener('click', () => choose(entry));
           list.appendChild(li);
         });
+        if (onlineStatus === 'loading') note(SEARCHING_MESSAGE);
+        else if (onlineStatus === 'failed' && results.length === 0) note(OFFLINE_MESSAGE);
+        else if (results.length === 0 && onlineHere.length === 0 &&
+          (onlineStatus === 'done' || input.value.trim().length < ONLINE_MIN_CHARS)) note(NO_LOCATION_MESSAGE);
         list.hidden = false;
       }
       function choose(entry) {
-        input.value = entry.kind === 'barangay' ? entry.label + ', ' + entry.municipality : entry.label;
+        input.value = entry.kind === 'barangay' ? entry.label + ', ' + entry.municipality
+          : entry.kind === 'online' && entry.meta ? entry.label + ', ' + entry.meta : entry.label;
         list.hidden = true;
         if (legendDiv) legendDiv.classList.add('collapsed');
         // Close the soft keyboard first: the app's window resizes for it, so fly only once the
@@ -1056,17 +1157,20 @@
         input.blur();
         whenKeyboardClosed(() => {
           map.invalidateSize({ pan: false });
-          selectLocation(entry);
+          if (entry.kind === 'online') selectOnlinePlace(entry);
+          else { clearPlaceMarker(); selectLocation(entry); }
         });
       }
       function clear() {
         clearHighlight();
+        clearPlaceMarker();
+        scheduleOnline();
         map.closePopup();
         input.value = '';
         showResults();
       }
 
-      input.addEventListener('input', showResults);
+      input.addEventListener('input', () => { scheduleOnline(); showResults(); });
       input.addEventListener('focus', () => {
         document.body.classList.add('searching');
         showResults();
@@ -1077,7 +1181,8 @@
       });
       input.addEventListener('keydown', (e) => {
         if (e.key === 'Enter') {
-          if (results.length > 0 && input.value.trim()) choose(results[0]);
+          const first = results[0] || (onlineQuery === input.value.trim() ? online[0] : null);
+          if (first && input.value.trim()) choose(first);
         } else if (e.key === 'Escape') {
           collapse();
         }

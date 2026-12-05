@@ -143,10 +143,19 @@ showing Bukidnon's barangay boundaries over OpenStreetMap, with one dot per veri
 
   Shares at 80% confidence or higher, with a photo and captured within 14 days, are auto-verified (`backend/convex/lib/scanReview.ts`; raised from 60% for model v5, see `SCAN_REVIEW_THRESHOLD.md`; development value pending decision gate D-07). The rest wait for an admin. The result sheet says so for 60–79% results and also offers a retake below 60% (`model/ConfidenceBand`).
   Both queries require sign-in.
-- **Barangay on scans:** `location/BarangayResolver` runs a point-in-polygon check of the scan's GPS
-  fix against the same GeoJSON, so reports use the polygon's exact names. If there's no fix, or it's
-  outside Bukidnon, the result sheet offers "Set location manually". Picking a barangay uses its
-  centroid as the coordinates.
+- **Barangay on scans:** a shared scan is filed at its farm. Inside Bukidnon,
+  `location/BarangayResolver` runs a point-in-polygon check against the same GeoJSON, so reports
+  use the polygon's exact names.
+- **Places outside Bukidnon:** there is no location restriction.
+  - **Farms:** can be walked and saved anywhere. Outside Bukidnon, `location/PlaceLookup` (an
+    OpenStreetMap Nominatim reverse lookup, online) fills in barangay, municipality and province.
+    The farmer can correct them, or type them if offline.
+  - **Profile and sign-up area fields:** typed freely. "Pick from the Bukidnon list" fills in the
+    official names.
+  - **Map search (app and admin):** lists Bukidnon places from the bundled file first, then other
+    places in the Philippines found online (Photon).
+  - **Maps:** still draw only Bukidnon's outlines. Outbreak levels and alerts only exist for
+    Bukidnon barangays.
 - **Outbreak alerts:** when a barangay and disease first turn Severe, `backend/convex/outbreakAlerts.ts`
   pushes an alert through FCM (`push.ts`, which needs `FCM_SERVICE_ACCOUNT_JSON` set in Convex).
   - **Who gets it:** every farmer with a signed-in device whose profile barangay is that one or a

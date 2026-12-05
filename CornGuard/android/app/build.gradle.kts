@@ -19,14 +19,6 @@ val convexUrl: String = Properties().run {
     getProperty("convex.url") ?: System.getenv("CONVEX_URL") ?: ""
 }
 
-// TEST/DEMO ONLY: `demo.farmsAnywhere=true` in android/local.properties (or DEMO_FARMS_ANYWHERE=true)
-// lets a farm walked outside Bukidnon be saved, counted in a Bukidnon barangay the farmer picks, so the
-// app can be demonstrated away from the province. Off by default; never set it for a build farmers get.
-val demoFarmsAnywhere: Boolean = Properties().run {
-    rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
-    (getProperty("demo.farmsAnywhere") ?: System.getenv("DEMO_FARMS_ANYWHERE") ?: "false").trim() == "true"
-}
-
 android {
     namespace = "com.cornguard.app"
     // compileSdk/targetSdk pinned to the SDK platform verified present on team machines.
@@ -48,7 +40,6 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         buildConfigField("String", "CONVEX_URL", "\"$convexUrl\"")
-        buildConfigField("boolean", "DEMO_FARMS_ANYWHERE", "$demoFarmsAnywhere")
     }
 
     buildTypes {

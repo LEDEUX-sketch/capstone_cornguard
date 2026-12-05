@@ -28,7 +28,12 @@ interface AuthRepository {
      */
     suspend fun verifyEmailCode(email: String, code: String, isNewUser: Boolean): AuthResult
     suspend fun signOut()
+
+    /** Forgot password, step 1: emails a 6-digit reset code. Throws if no account uses [email]. */
     suspend fun sendPasswordReset(email: String)
+
+    /** Forgot password, step 2: sets [newPassword] with the emailed [code] and signs in. */
+    suspend fun resetPassword(email: String, code: String, newPassword: String): AuthResult
 
     /** Null if no user is currently signed in. */
     fun getCurrentUser(): AuthUser?

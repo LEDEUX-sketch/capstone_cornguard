@@ -117,17 +117,25 @@
                 app:tint="@color/cg_text_secondary" />
         </FrameLayout>
 
+        <!-- Sign In only: starts the reset flow (email → emailed code + new password). -->
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/authForgotPasswordButton"
+            style="@style/Widget.CornGuard.Button.Text"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="end"
+            android:text="@string/auth_forgot_password_action" />
+
         <EditText
             android:id="@+id/barangayInput"
             style="@style/Widget.CornGuard.Input"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="14dp"
-            android:cursorVisible="false"
-            android:focusable="false"
             android:hint="@string/auth_barangay_hint"
             android:importantForAutofill="no"
-            android:inputType="none"
+            android:inputType="textCapWords"
+            android:maxLength="80"
             android:visibility="gone" />
 
         <EditText
@@ -136,11 +144,10 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="14dp"
-            android:cursorVisible="false"
-            android:focusable="false"
             android:hint="@string/auth_municipality_hint"
             android:importantForAutofill="no"
-            android:inputType="none"
+            android:inputType="textCapWords"
+            android:maxLength="80"
             android:visibility="gone" />
 
         <EditText
@@ -149,11 +156,20 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="14dp"
-            android:cursorVisible="false"
-            android:focusable="false"
             android:hint="@string/auth_province_hint"
             android:importantForAutofill="no"
-            android:inputType="none"
+            android:inputType="textCapWords"
+            android:maxLength="80"
+            android:visibility="gone" />
+
+        <!-- Create Account only: fills the three fields with an official Bukidnon barangay. -->
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/authPickAreaButton"
+            style="@style/Widget.CornGuard.Button.Text"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:minHeight="48dp"
+            android:text="@string/edit_profile_pick_area"
             android:visibility="gone" />
 
         <!-- Optional on Create Account: walk the farm boundary now (offline OK), or later before scanning. -->

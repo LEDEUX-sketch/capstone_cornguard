@@ -113,19 +113,25 @@
                 android:layout_marginTop="22dp"
                 android:text="@string/edit_profile_barangay" />
 
-            <!-- Barangay and municipality are chosen together from the Bukidnon list (tap opens the
-                 picker), not typed, so the pair always matches a real barangay. -->
+            <!-- Typed freely (any place in the Philippines); inside Bukidnon the picker fills all
+                 three with the official names the outbreak map uses. -->
             <EditText
                 android:id="@+id/editProfileBarangay"
                 style="@style/Widget.CornGuard.Input"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="10dp"
-                android:cursorVisible="false"
-                android:focusable="false"
-                android:hint="@string/edit_profile_pick_area"
                 android:importantForAutofill="no"
-                android:inputType="none" />
+                android:inputType="textCapWords"
+                android:maxLength="80" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/editProfilePickArea"
+                style="@style/Widget.CornGuard.Button.Text"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:minHeight="48dp"
+                android:text="@string/edit_profile_pick_area" />
 
             <TextView
                 style="@style/TextAppearance.CornGuard.Label"
@@ -140,10 +146,9 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="10dp"
-                android:cursorVisible="false"
-                android:focusable="false"
                 android:importantForAutofill="no"
-                android:inputType="none" />
+                android:inputType="textCapWords"
+                android:maxLength="80" />
 
             <TextView
                 style="@style/TextAppearance.CornGuard.Label"
@@ -158,10 +163,9 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="10dp"
-                android:cursorVisible="false"
-                android:focusable="false"
                 android:importantForAutofill="no"
-                android:inputType="none" />
+                android:inputType="textCapWords"
+                android:maxLength="80" />
 
             <TextView
                 style="@style/TextAppearance.CornGuard.Label"

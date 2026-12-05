@@ -41,11 +41,15 @@ class ConvexAuthProvider(
 ) : AuthProvider<ConvexSession> {
 
     enum class Flow(val value: String) {
-        SIGN_IN("signIn"), SIGN_UP("signUp"), EMAIL_VERIFICATION("email-verification")
+        SIGN_IN("signIn"), SIGN_UP("signUp"), EMAIL_VERIFICATION("email-verification"),
+        RESET_VERIFICATION("reset-verification")
     }
 
-    /** [secret] is the password, or the emailed code for [Flow.EMAIL_VERIFICATION]. */
-    private data class Credentials(val email: String, val secret: String, val flow: Flow)
+    /**
+     * [secret] is the password, or the emailed code for [Flow.EMAIL_VERIFICATION] and
+     * [Flow.RESET_VERIFICATION]; [newPassword] is set only for [Flow.RESET_VERIFICATION].
+     */
+    private data class Credentials(val email: String, val secret: String, val flow: Flow, val newPassword: String? = null)
 
     private val http = ConvexHttp(deploymentUrl)
     private val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -67,6 +71,21 @@ class ConvexAuthProvider(
         pending = Credentials(email.trim().lowercase(), code.trim(), Flow.EMAIL_VERIFICATION)
     }
 
+    /** Stages a forgot-password code + the new password; the next login changes it and signs in. */
+    fun prepareReset(email: String, code: String, newPassword: String) {
+        pending = Credentials(email.trim().lowercase(), code.trim(), Flow.RESET_VERIFICATION, newPassword)
+    }
+
+    /**
+     * Forgot password, step 1: asks the backend to email a 6-digit reset code. No session comes back
+     * (`{ started: true }`), so this calls `auth:signIn` directly instead of going through login.
+     * Throws [ConvexHttp.CallException] if no account uses this email or the email couldn't be sent.
+     */
+    suspend fun requestPasswordReset(email: String) {
+        val params = JSONObject().put("email", email.trim().lowercase()).put("flow", "reset")
+        http.action("auth:signIn", JSONObject().put("provider", "password").put("params", params))
+    }
+
     /** True while a refresh token is stored, i.e. a session can still be restored. */
     fun hasSavedSession(): Boolean = prefs.contains(KEY_REFRESH)
 
@@ -81,10 +100,12 @@ class ConvexAuthProvider(
             val credentials = pending ?: return@withLock Result.failure(IllegalStateException("No credentials staged"))
             pending = null
             runCatching {
+                val usesCode = credentials.flow == Flow.EMAIL_VERIFICATION || credentials.flow == Flow.RESET_VERIFICATION
                 val params = JSONObject()
                     .put("email", credentials.email)
-                    .put(if (credentials.flow == Flow.EMAIL_VERIFICATION) "code" else "password", credentials.secret)
+                    .put(if (usesCode) "code" else "password", credentials.secret)
                     .put("flow", credentials.flow.value)
+                credentials.newPassword?.let { params.put("newPassword", it) }
                 signIn(JSONObject().put("provider", "password").put("params", params), credentials.email)
             }.onSuccess {
                 save(it)

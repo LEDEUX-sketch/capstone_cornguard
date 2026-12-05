@@ -69,9 +69,23 @@ class ConvexAuthRepository(
         setUser(null)
     }
 
-    override suspend fun sendPasswordReset(email: String) {
-        throw UnsupportedOperationException(
-            "Password reset needs an email provider configured for Convex Auth; it isn't set up yet."
+    override suspend fun sendPasswordReset(email: String) = withContext(Dispatchers.IO) {
+        try {
+            backend.authProvider.requestPasswordReset(email)
+        } catch (e: ConvexHttp.CallException) {
+            throw IllegalStateException(friendlyResetRequestMessage(e), e)
+        } catch (e: IOException) {
+            throw IllegalStateException(friendlyResetRequestMessage(e), e)
+        }
+    }
+
+    override suspend fun resetPassword(email: String, code: String, newPassword: String): AuthResult {
+        if (newPassword.length < MIN_PASSWORD_LENGTH) {
+            throw IllegalArgumentException("Password must be at least $MIN_PASSWORD_LENGTH characters.")
+        }
+        return AuthResult(
+            authenticate(email, code, ConvexAuthProvider.Flow.RESET_VERIFICATION, newPassword),
+            isNewUser = false
         )
     }
 
@@ -93,10 +107,15 @@ class ConvexAuthRepository(
     private suspend fun authenticate(
         email: String,
         password: String,
-        flow: ConvexAuthProvider.Flow
+        flow: ConvexAuthProvider.Flow,
+        newPassword: String? = null
     ): AuthUser = withContext(Dispatchers.IO) {
-        if (flow == ConvexAuthProvider.Flow.EMAIL_VERIFICATION) backend.authProvider.prepareCode(email, password)
-        else backend.authProvider.prepare(email, password, flow)
+        when (flow) {
+            ConvexAuthProvider.Flow.EMAIL_VERIFICATION -> backend.authProvider.prepareCode(email, password)
+            ConvexAuthProvider.Flow.RESET_VERIFICATION ->
+                backend.authProvider.prepareReset(email, password, newPassword.orEmpty())
+            else -> backend.authProvider.prepare(email, password, flow)
+        }
         backend.client.login(appContext).getOrElse { error ->
             generateSequence(error) { it.cause }.filterIsInstance<EmailVerificationRequiredException>().firstOrNull()
                 ?.let { throw it }
@@ -120,11 +139,24 @@ class ConvexAuthRepository(
         error.message.orEmpty().contains("code email") ->
             "We couldn't send the code email. Please try again in a few minutes."
         flow == ConvexAuthProvider.Flow.SIGN_IN -> "Incorrect email or password."
-        flow == ConvexAuthProvider.Flow.EMAIL_VERIFICATION ->
+        flow == ConvexAuthProvider.Flow.EMAIL_VERIFICATION || flow == ConvexAuthProvider.Flow.RESET_VERIFICATION ->
             "That code is wrong or has expired. Check the latest email or send a new code."
         error.message.orEmpty().contains("Use your own email") ->
             "Use your own email address: we'll send a code to it."
         else -> "Couldn't create the account. This email may already be registered."
+    }
+
+    /** Forgot password, step 1: the backend throws for an unknown email (Convex Auth's InvalidAccountId). */
+    private fun friendlyResetRequestMessage(error: Throwable): String = when {
+        error is IOException || error.cause is IOException ->
+            "Couldn't reach the server. Check your connection and try again."
+        error !is ConvexHttp.CallException -> error.message ?: GENERIC_ERROR
+        error.message.orEmpty().contains("code email") ->
+            "We couldn't send the code email. Please try again in a few minutes."
+        error.message.orEmpty().contains("InvalidAccountId") || error.serverMessage.contains("InvalidAccountId") ->
+            "No account uses this email. Check the spelling, or create an account."
+        // Anything else (e.g. reset not enabled on this backend) must not look like a wrong email.
+        else -> "Couldn't send a reset code right now. Please try again later."
     }
 
     private fun setUser(user: AuthUser?) {

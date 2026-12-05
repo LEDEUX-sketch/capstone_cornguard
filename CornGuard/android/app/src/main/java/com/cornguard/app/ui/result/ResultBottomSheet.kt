@@ -417,8 +417,13 @@ class ResultBottomSheet : CornGuardBottomSheet() {
                 addFarmFirst()
                 return@launch
             }
+            // Inside Bukidnon: the farm's official barangay. Anywhere else the farm's own names are used.
             val barangay = resolver.find(farm.barangay, farm.municipality)
-            if (barangay == null) {
+            val farmLat = farm.latitude ?: record.latitude
+            val farmLng = farm.longitude ?: record.longitude
+            if (barangay == null &&
+                (farm.barangay.isBlank() || farm.municipality.isBlank() || farmLat == null || farmLng == null)
+            ) {
                 setSharing(false)
                 renderLocation(record)
                 showShareError(R.string.result_share_requires_location)
@@ -433,14 +438,19 @@ class ResultBottomSheet : CornGuardBottomSheet() {
             if (record.userId == null) ServiceLocator.diagnosisHistoryRepository.assignOwner(localId, user.uid)
             // A farm scan's dot is the farm pin; otherwise it keeps the scan's GPS fix only when that
             // lies inside the barangay. (The backend files a farm scan at the farm either way.)
-            val (lat, lng) = withContext(Dispatchers.Default) {
-                resolver.placeScan(barangay, farm?.latitude ?: record.latitude, farm?.longitude ?: record.longitude)
+            val (lat, lng) = if (barangay != null) {
+                withContext(Dispatchers.Default) { resolver.placeScan(barangay, farmLat, farmLng) }
+            } else {
+                farmLat!! to farmLng!!
             }
+            val name = barangay?.name ?: farm.barangay
+            val municipality = barangay?.municipality ?: farm.municipality
+            val province = barangay?.province ?: farm.province
             ServiceLocator.diagnosisHistoryRepository.updateLocation(
-                localId, barangay.name, barangay.municipality, barangay.province, lat, lng, farm?.farmId
+                localId, name, municipality, province, lat, lng, farm.farmId
             )
             val filed = record.copy(
-                barangay = barangay.name, municipality = barangay.municipality, province = barangay.province,
+                barangay = name, municipality = municipality, province = province,
                 latitude = lat, longitude = lng
             )
             if (!sendNow) {

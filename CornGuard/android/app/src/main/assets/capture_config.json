@@ -13,5 +13,6 @@
   "glare_pixel_level": 250,
   "max_glare_fraction": 0.08,
   "cell_glare_fraction": 0.3,
-  "require_corn_to_capture": true
+  "require_corn_to_capture": true,
+  "auto_capture_ready_checks": 3
 }

@@ -31,6 +31,7 @@ import com.cornguard.app.data.sync.ShareQueue
 import com.cornguard.app.data.repository.local.LocalDiagnosisHistoryRepository
 import com.cornguard.app.data.repository.local.LocalDiseaseReferenceRepository
 import com.cornguard.app.location.BarangayResolver
+import com.cornguard.app.location.PlaceLookup
 import com.cornguard.app.location.LocationHelper
 import com.cornguard.app.model.CornGate
 import com.cornguard.app.model.CornLeafClassifier
@@ -100,6 +101,9 @@ object ServiceLocator {
     val barangayResolver: BarangayResolver by lazy {
         BarangayResolver(appContext.assets.open(BarangayResolver.ASSET_PATH).bufferedReader().use { it.readText() })
     }
+
+    /** Online place names for a farm outside Bukidnon (OpenStreetMap reverse lookup). */
+    val placeLookup: PlaceLookup by lazy { PlaceLookup() }
 
     // Online-only, backed by Convex (backend/convex). Never called from the offline scan path —
     // claude/01_MASTER_DEVELOPMENT_CONTEXT.md's Project Principle. One Convex connection serves

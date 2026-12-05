@@ -15,7 +15,6 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import androidx.activity.OnBackPressedCallback
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.os.bundleOf
 import androidx.core.widget.doAfterTextChanged
 import androidx.fragment.app.Fragment
@@ -30,8 +29,10 @@ import com.cornguard.app.BuildConfig
 import com.cornguard.app.R
 import com.cornguard.app.databinding.FragmentFarmBoundaryBinding
 import com.cornguard.app.di.ServiceLocator
+import com.cornguard.app.location.Area
+import com.cornguard.app.location.BarangayResolver
 import com.cornguard.app.location.BoundaryRecording
-import com.cornguard.app.permissions.AppPermission
+import com.cornguard.app.permissions.LocationAccessGate
 import com.cornguard.app.ui.common.BarangayPickerBottomSheet
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import kotlinx.coroutines.launch
@@ -39,8 +40,9 @@ import java.util.Locale
 
 /**
  * My Farms: record a farm by walking its edge with GPS. Start at a corner, tap Start, walk all the
- * way round, tap Stop back at the start; the app closes the shape, works out its area and barangay
- * (bundled boundaries, offline), and the farmer names and saves it. Saved on the phone first
+ * way round, tap Stop back at the start; the app closes the shape, works out its area and where it
+ * is (bundled Bukidnon boundaries offline, an online lookup elsewhere; the farmer can correct it),
+ * and the farmer names and saves it. Saved on the phone first
  * (FarmRepository), so it works without internet and uploads later (data.sync.FarmSync).
  *
  * The screen stays on while recording: Android stops GPS updates to a screen-off app without a
@@ -61,11 +63,9 @@ class FarmBoundaryFragment : Fragment() {
     private var drawnPoints = -1
     private var drawnPhase: BoundaryPhase? = null
 
-    private val locationPermissionLauncher =
-        // Needs *precise* location: "approximate" is kilometres off, useless for a field edge.
-        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
-            if (hasLocationAccess()) startIfReady() else showError(getString(R.string.farm_boundary_location_denied))
-        }
+    // Needs *precise* location: "approximate" is kilometres off, useless for a field edge. The gate
+    // explains that before the system prompt and leads to Settings if it was turned off for good.
+    private val locationGate = LocationAccessGate(this)
 
     // Back while walking asks before throwing the walk away.
     private val confirmLeaveOnBack = object : OnBackPressedCallback(false) {
@@ -88,23 +88,42 @@ class FarmBoundaryFragment : Fragment() {
             if (confirmLeaveOnBack.isEnabled) confirmLeave() else findNavController().popBackStack()
         }
         binding.farmBoundaryMain.setOnClickListener { onMainClicked() }
-        binding.farmBoundaryRestart.setOnClickListener { viewModel.reset(); binding.farmBoundaryName.text = null }
+        binding.farmBoundaryRestart.setOnClickListener {
+            viewModel.reset()
+            binding.farmBoundaryName.text = null
+            fillingArea = true
+            listOf(binding.farmBoundaryBarangay, binding.farmBoundaryMunicipality, binding.farmBoundaryProvince)
+                .forEach { it.text = null }
+            fillingArea = false
+        }
         binding.farmBoundaryName.doAfterTextChanged { render(viewModel.state.value) }
-        // Demo builds: a farm walked outside Bukidnon is counted in a barangay the farmer picks.
+        val b = binding
+        // Where the farm is: filled in after Stop, corrected by typing or (inside Bukidnon) the picker.
+        listOf(b.farmBoundaryBarangay, b.farmBoundaryMunicipality, b.farmBoundaryProvince).forEach { field ->
+            field.doAfterTextChanged { if (!fillingArea) viewModel.chooseArea(typedArea()) }
+        }
         binding.farmBoundaryPickArea.setOnClickListener {
             if (childFragmentManager.findFragmentByTag(BarangayPickerBottomSheet.TAG) == null) {
                 BarangayPickerBottomSheet().show(childFragmentManager, BarangayPickerBottomSheet.TAG)
             }
         }
         childFragmentManager.setFragmentResultListener(BarangayPickerBottomSheet.RESULT, viewLifecycleOwner) { _, result ->
-            ServiceLocator.barangayResolver.find(
-                result.getString(BarangayPickerBottomSheet.KEY_BARANGAY).orEmpty(),
-                result.getString(BarangayPickerBottomSheet.KEY_MUNICIPALITY).orEmpty()
-            )?.let { viewModel.chooseBarangay(it) }
+            viewModel.chooseArea(
+                Area(
+                    result.getString(BarangayPickerBottomSheet.KEY_BARANGAY).orEmpty(),
+                    result.getString(BarangayPickerBottomSheet.KEY_MUNICIPALITY).orEmpty(),
+                    BarangayResolver.PROVINCE,
+                )
+            )
         }
         setUpWebView()
 
-        if (hasLocationAccess()) viewModel.preview()
+        if (hasLocationAccess()) {
+            viewModel.preview()
+        } else if (savedInstanceState == null) {
+            // Opened from Profile without location yet: ask right away, not only at Start.
+            locationGate.request { viewModel.preview() }
+        }
         viewLifecycleOwner.lifecycleScope.launch {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 viewModel.state.collect { render(it) }
@@ -112,7 +131,13 @@ class FarmBoundaryFragment : Fragment() {
         }
     }
 
-    private fun hasLocationAccess() = ServiceLocator.permissionManager.isGranted(AppPermission.LOCATION)
+    private fun hasLocationAccess() = locationGate.hasPreciseLocation()
+
+    override fun onResume() {
+        super.onResume()
+        // Back from Settings with location now allowed: show where the farmer is.
+        if (hasLocationAccess() && viewModel.state.value.phase == BoundaryPhase.READY) viewModel.preview()
+    }
 
     private fun onMainClicked() {
         when (viewModel.state.value.phase) {
@@ -125,16 +150,12 @@ class FarmBoundaryFragment : Fragment() {
 
     private fun startIfReady() {
         hideError()
-        if (!hasLocationAccess()) {
-            locationPermissionLauncher.launch(AppPermission.LOCATION.manifestPermissions.toTypedArray())
-            return
+        locationGate.request {
+            val b = _binding ?: return@request
+            if (viewModel.state.value.phase != BoundaryPhase.READY) return@request
+            viewModel.start()
+            b.farmBoundaryWebView.evaluateJavascript("window.followMe && window.followMe()", null)
         }
-        if (!ServiceLocator.locationHelper.isLocationEnabled()) {
-            showError(getString(R.string.farm_boundary_location_off))
-            return
-        }
-        viewModel.start()
-        binding.farmBoundaryWebView.evaluateJavascript("window.followMe && window.followMe()", null)
     }
 
     private fun save() {
@@ -189,20 +210,11 @@ class FarmBoundaryFragment : Fragment() {
         }
 
         val stopped = state.phase == BoundaryPhase.STOPPED
-        val canName = stopped && state.problem == null && !state.resolving && state.barangay != null
+        val canName = stopped && state.problem == null && !state.resolving && state.area != null
         b.farmBoundarySaveGroup.visibility = if (canName) View.VISIBLE else View.GONE
-        state.barangay?.let {
-            b.farmBoundaryArea.text = if (state.outsideBukidnon) {
-                getString(R.string.farm_boundary_area_demo, it.name, it.municipality)
-            } else {
-                getString(R.string.result_location_area, it.name, it.municipality)
-            }
-        }
-        val demoOutside = BuildConfig.DEMO_FARMS_ANYWHERE && stopped && state.problem == null &&
-            !state.resolving && state.outsideBukidnon
-        b.farmBoundaryPickArea.visibility = if (demoOutside) View.VISIBLE else View.GONE
-        b.farmBoundaryPickArea.setText(
-            if (state.barangay == null) R.string.farm_boundary_pick_area else R.string.farm_boundary_change_area
+        state.area?.let { showArea(it) }
+        b.farmBoundaryAreaStatus.setText(
+            if (state.areaNotFound) R.string.farm_boundary_area_not_found else R.string.farm_boundary_area_label
         )
 
         val error = when {
@@ -210,9 +222,7 @@ class FarmBoundaryFragment : Fragment() {
             state.problem == BoundaryRecording.Problem.TOO_FEW_POINTS -> getString(R.string.farm_boundary_too_few)
             state.problem == BoundaryRecording.Problem.TOO_SMALL -> getString(R.string.farm_boundary_too_small)
             state.problem == BoundaryRecording.Problem.TOO_LARGE -> getString(R.string.farm_boundary_too_large)
-            !state.resolving && state.barangay == null -> getString(
-                if (BuildConfig.DEMO_FARMS_ANYWHERE) R.string.farm_boundary_outside_demo else R.string.farm_boundary_outside
-            )
+            state.resolving && state.problem == null -> getString(R.string.farm_boundary_area_looking_up)
             state.saveFailed -> getString(R.string.farm_boundary_save_failed)
             state.gapToStartM > GAP_WARNING_M -> getString(R.string.farm_boundary_gap_note, state.gapToStartM.toInt())
             else -> null
@@ -229,13 +239,35 @@ class FarmBoundaryFragment : Fragment() {
             }
         )
         b.farmBoundaryMain.isEnabled = when (state.phase) {
-            BoundaryPhase.STOPPED -> canName && !state.saving && b.farmBoundaryName.text.toString().isNotBlank()
+            BoundaryPhase.STOPPED -> canName && !state.saving && b.farmBoundaryName.text.toString().isNotBlank() &&
+                state.area?.isComplete == true
             BoundaryPhase.SAVED -> false
             else -> true
         }
 
         drawOnMap(state)
         if (state.phase == BoundaryPhase.SAVED) onSaved()
+    }
+
+    /** Set while the fields are filled from the state, so it isn't echoed back as a correction. */
+    private var fillingArea = false
+
+    private fun typedArea() = Area(
+        binding.farmBoundaryBarangay.text.toString(),
+        binding.farmBoundaryMunicipality.text.toString(),
+        binding.farmBoundaryProvince.text.toString(),
+    )
+
+    /** Puts [area] in the three fields, leaving any that already match alone (keeps the cursor). */
+    private fun showArea(area: Area) {
+        val b = _binding ?: return
+        fillingArea = true
+        listOf(
+            b.farmBoundaryBarangay to area.barangay,
+            b.farmBoundaryMunicipality to area.municipality,
+            b.farmBoundaryProvince to area.province,
+        ).forEach { (field, value) -> if (field.text.toString() != value) field.setText(value) }
+        fillingArea = false
     }
 
     private fun drawOnMap(state: BoundaryUiState) {

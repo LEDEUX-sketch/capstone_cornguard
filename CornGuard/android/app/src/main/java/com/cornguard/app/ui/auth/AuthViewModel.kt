@@ -14,7 +14,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 
-enum class AuthMode { SIGN_IN, REGISTER }
+/** [RESET] is "Forgot password?": email → emailed code + new password → signed in. */
+enum class AuthMode { SIGN_IN, REGISTER, RESET }
 
 data class AuthUiState(
     val mode: AuthMode = AuthMode.SIGN_IN,
@@ -110,6 +111,47 @@ class AuthViewModel : ViewModel() {
         }
     }
 
+    /** Forgot password, step 1: emails a reset code to [email], then waits for it. */
+    fun requestPasswordReset(email: String) {
+        if (email.isBlank()) {
+            _uiState.value = _uiState.value.copy(errorMessage = MISSING_FIELDS)
+            return
+        }
+        _uiState.value = _uiState.value.copy(isLoading = true, errorMessage = null)
+        viewModelScope.launch {
+            try {
+                ServiceLocator.authRepository.sendPasswordReset(email)
+                awaitCode(email.trim().lowercase(), password = "", profile = null)
+            } catch (t: Throwable) {
+                _uiState.value = _uiState.value.copy(isLoading = false, errorMessage = t.message ?: GENERIC_ERROR)
+            }
+        }
+    }
+
+    /** Forgot password, step 2: the emailed code + a new password. Signs in on success. */
+    fun resetPassword(code: String, newPassword: String) {
+        val email = _uiState.value.codeSentTo ?: return
+        val trimmed = code.trim()
+        if (!CODE_PATTERN.matches(trimmed)) {
+            _uiState.value = _uiState.value.copy(errorMessage = BAD_CODE)
+            return
+        }
+        if (newPassword.isBlank()) {
+            _uiState.value = _uiState.value.copy(errorMessage = MISSING_FIELDS)
+            return
+        }
+        _uiState.value = _uiState.value.copy(isLoading = true, errorMessage = null, codeResent = false)
+        viewModelScope.launch {
+            try {
+                val result = ServiceLocator.authRepository.resetPassword(email, trimmed, newPassword)
+                registerFcmTokenBestEffort(result.user.uid)
+                _uiState.value = _uiState.value.copy(isLoading = false, completed = true)
+            } catch (t: Throwable) {
+                _uiState.value = _uiState.value.copy(isLoading = false, errorMessage = t.message ?: GENERIC_ERROR)
+            }
+        }
+    }
+
     /** Confirms the emailed code; a new account then gets its profile saved. */
     fun verifyCode(code: String) {
         val email = _uiState.value.codeSentTo ?: return
@@ -136,10 +178,24 @@ class AuthViewModel : ViewModel() {
         }
     }
 
-    /** Sends a new code: signing in again with the same password re-sends one for an unconfirmed email. */
+    /**
+     * Sends a new code: signing in again with the same password re-sends one for an unconfirmed
+     * email; in [AuthMode.RESET] it asks for a new reset code.
+     */
     fun resendCode() {
         if (_uiState.value.codeSentTo == null || _uiState.value.resendSeconds > 0) return
         _uiState.value = _uiState.value.copy(isLoading = true, errorMessage = null, codeResent = false)
+        if (_uiState.value.mode == AuthMode.RESET) {
+            viewModelScope.launch {
+                try {
+                    ServiceLocator.authRepository.sendPasswordReset(pendingEmail)
+                    awaitCode(pendingEmail, password = "", profile = null, resent = true)
+                } catch (t: Throwable) {
+                    _uiState.value = _uiState.value.copy(isLoading = false, errorMessage = t.message ?: GENERIC_ERROR)
+                }
+            }
+            return
+        }
         viewModelScope.launch {
             try {
                 ServiceLocator.authRepository.signInWithEmail(pendingEmail, pendingPassword)

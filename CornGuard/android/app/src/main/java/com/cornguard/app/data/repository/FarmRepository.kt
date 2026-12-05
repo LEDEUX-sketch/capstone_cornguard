@@ -3,7 +3,7 @@ package com.cornguard.app.data.repository
 import com.cornguard.app.data.local.db.dao.FarmDao
 import com.cornguard.app.data.local.db.entity.FarmEntity
 import com.cornguard.app.data.model.Farm
-import com.cornguard.app.location.BarangayResolver
+import com.cornguard.app.location.Area
 import com.cornguard.app.location.FarmGeometry
 import com.cornguard.app.location.GeoPoint
 import com.cornguard.app.ui.common.runCatchingCancellable
@@ -53,7 +53,7 @@ class FarmRepository(
     suspend fun recordFarm(
         ownerUid: String?,
         name: String,
-        barangay: BarangayResolver.Barangay,
+        area: Area,
         boundary: List<GeoPoint>,
         recordedAt: Long = System.currentTimeMillis(),
     ): Farm {
@@ -64,9 +64,9 @@ class FarmRepository(
             localId = UUID.randomUUID().toString(),
             ownerUid = ownerUid,
             name = name.trim(),
-            barangay = barangay.name,
-            municipality = barangay.municipality,
-            province = barangay.province,
+            barangay = area.barangay.trim(),
+            municipality = area.municipality.trim(),
+            province = area.province.trim(),
             latitude = middle.lat,
             longitude = middle.lng,
             boundaryJson = encode(points),

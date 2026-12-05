@@ -13,7 +13,7 @@ class LeafQualityTest {
         analysesPerSecond = 3, boxFraction = 0.8f, boxCenterY = 0.5f, grid = 4, sampleSize = 32,
         minSharpness = 20.0, maxMotion = 14.0, minBrightness = 50.0, maxBrightness = 220.0,
         cellDarkBelow = 40.0, glarePixelLevel = 250, maxGlareFraction = 0.08, cellGlareFraction = 0.3,
-        requireCornToCapture = true,
+        requireCornToCapture = true, autoCaptureReadyChecks = 3,
     )
     private val size = config.sampleSize
 

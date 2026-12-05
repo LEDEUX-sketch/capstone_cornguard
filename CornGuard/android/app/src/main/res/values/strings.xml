@@ -49,9 +49,9 @@
     <string name="scan_camera_title">Put one corn leaf in the box</string>
     <string name="scan_camera_close">Close camera</string>
     <string name="scan_camera_starting">Starting camera…</string>
-    <string name="scan_camera_shutter">Take photo</string>
-    <string name="scan_camera_ready">Corn leaf detected. Take the photo.</string>
-    <string name="scan_camera_ready_unsure">Not sure this is a corn leaf. You can still take the photo.</string>
+    <string name="scan_camera_ready">Corn leaf detected. Hold still…</string>
+    <string name="scan_camera_capturing">Taking the photo…</string>
+    <string name="scan_camera_ready_unsure">Not sure this is a corn leaf. Fill the box with one corn leaf.</string>
     <string name="scan_camera_not_corn">Point the box at a corn leaf so the leaf fills it</string>
     <string name="scan_camera_too_dark">Too dark. Move to better light.</string>
     <string name="scan_camera_glare">Too bright. Move out of direct sunlight or shade the leaf.</string>
@@ -271,7 +271,7 @@
     <string name="onboarding_19_title">Choose a disease</string>
     <string name="onboarding_19_body">① Pick All, Rust, Gray Spot or Blight. The colours on the map and the level in the panel change to that disease.</string>
     <string name="onboarding_20_title">Find a place</string>
-    <string name="onboarding_20_body">① Type a barangay or town in Bukidnon, then ② pick it from the list. The map flies there and selects it.</string>
+    <string name="onboarding_20_body">① Type a barangay, town or place, then ② pick it from the list. The map flies there and selects it.</string>
     <string name="onboarding_21_title">Reports near you</string>
     <string name="onboarding_21_body">① Drag this panel up to see ② verified disease reports in your barangay, plus nearby reports from other farmers below them.</string>
     <string name="onboarding_22_title">Stay alerted</string>
@@ -321,7 +321,7 @@
     <string name="auth_barangay_hint">Barangay</string>
     <string name="auth_municipality_hint">Municipality / City</string>
     <string name="auth_province_hint">Province</string>
-    <string name="auth_farm_optional">Optional: record your farm boundary now by walking its edge with GPS. You can also do it later, but you need it before your first scan.</string>
+    <string name="auth_farm_optional">Optional: record your farm boundary now by walking its edge with GPS. You can also do it later, but you need it before your first scan. The app will ask to use your location: choose Precise.</string>
     <string name="auth_record_farm_action">Record farm boundary</string>
     <string name="auth_record_another_farm_action">Record another farm</string>
     <plurals name="auth_farm_recorded">
@@ -344,6 +344,14 @@
     <string name="auth_resend_wait">Send a new code (%1$ds)</string>
     <string name="auth_use_other_email">Use a different email</string>
     <string name="auth_error_bad_code">Enter the 6-digit code from the email.</string>
+    <string name="auth_forgot_password_action">Forgot password?</string>
+    <string name="auth_title_reset">Reset your password</string>
+    <string name="auth_reset_subtitle">Enter the email you signed up with. We\'ll send you a 6-digit code to set a new password.</string>
+    <string name="auth_reset_send_action">Send code</string>
+    <string name="auth_reset_code_sent">We sent a 6-digit code to %1$s. Enter it below with your new password. It expires in 15 minutes.</string>
+    <string name="auth_new_password_hint">New password (at least 8 characters)</string>
+    <string name="auth_reset_action">Change password</string>
+    <string name="auth_back_to_signin">Back to sign in</string>
     <string name="auth_required_signin_cta">Sign In</string>
 
     <!-- Profile & Settings -->
@@ -361,6 +369,18 @@
     <string name="farm_area_hectares">%1$s ha</string>
     <string name="farm_no_boundary">no boundary: record a new farm to scan here</string>
     <string name="farm_waiting_upload">waiting for internet to upload</string>
+    <string name="location_gate_title">Allow your location</string>
+    <string name="location_gate_message">To record your farm, CornGuard follows your phone\'s GPS while you walk around the edge of your field.\n\nOn the next screen, choose <b>Precise</b> and <b>While using the app</b>. Approximate location is too rough to trace a farm.</string>
+    <string name="location_gate_continue">Continue</string>
+    <string name="location_gate_not_now">Not now</string>
+    <string name="location_gate_denied_title">Location is needed to record your farm</string>
+    <string name="location_gate_denied_message">Without precise location, the app can\'t trace your farm\'s edge. Tap Try again and choose Precise and While using the app.</string>
+    <string name="location_gate_try_again">Try again</string>
+    <string name="location_gate_settings_message">Location was turned off for CornGuard, so the app can\'t ask again. Open Settings, tap Permissions, then Location, and choose Allow only while using the app with Use precise location on. Then come back and try again.</string>
+    <string name="location_gate_open_settings">Open Settings</string>
+    <string name="location_gate_off_title">Turn on location</string>
+    <string name="location_gate_off_message">Your phone\'s location (GPS) is off. Turn it on, then come back and try again.</string>
+    <string name="location_gate_turn_on">Open location settings</string>
     <string name="farm_boundary_title">Record farm boundary</string>
     <string name="farm_boundary_instructions_ready">Stand at one corner of your farm and tap Start. Walk along the whole edge, then tap Stop when you\'re back where you started. Keep the app open while you walk. No internet needed.</string>
     <string name="farm_boundary_instructions_recording">Walk along the edge of your farm. Tap Stop when you\'re back at the starting point.</string>
@@ -378,17 +398,13 @@
     <string name="farm_boundary_stop">Stop</string>
     <string name="farm_boundary_save">Save farm</string>
     <string name="farm_boundary_restart">Start over</string>
-    <string name="farm_boundary_location_denied">Allow precise location to record your farm\'s boundary.</string>
-    <string name="farm_boundary_location_off">Turn on location (GPS) in your phone\'s settings, then tap Start.</string>
     <string name="farm_boundary_too_few">Too few GPS points were recorded. Tap Start over and walk the whole edge before tapping Stop.</string>
     <string name="farm_boundary_too_small">The shape is too small to be a farm. Tap Start over and walk the whole edge.</string>
     <string name="farm_boundary_too_large">The shape is larger than 500 ha. Tap Start over and walk only your farm\'s edge.</string>
-    <string name="farm_boundary_outside">This farm is outside Bukidnon. Farms can only be saved inside the Outbreak Map\'s area.</string>
-    <!-- Demo builds only (demo.farmsAnywhere): a farm walked outside Bukidnon. -->
-    <string name="farm_boundary_outside_demo">This farm is outside Bukidnon. Demo build: pick the Bukidnon barangay it should count in.</string>
-    <string name="farm_boundary_pick_area">Pick a barangay (demo)</string>
-    <string name="farm_boundary_change_area">Change barangay (demo)</string>
-    <string name="farm_boundary_area_demo">Counts in %1$s, %2$s (demo: farm is outside Bukidnon)</string>
+    <string name="farm_boundary_area_label">Where is this farm? Check or correct it.</string>
+    <string name="farm_boundary_area_looking_up">Looking up where this farm is…</string>
+    <string name="farm_boundary_area_not_found">Couldn\'t find this place online. Type its barangay, municipality and province.</string>
+    <string name="farm_boundary_pick_area">Pick from the Bukidnon list</string>
     <string name="farm_boundary_save_failed">Couldn\'t save the farm. Please try again.</string>
     <string name="farm_boundary_gap_note">You stopped %1$d m from where you started. The app closes the shape with a straight line. Tap Start over if that cuts off part of your farm.</string>
     <string name="farm_boundary_leave_title">Discard this boundary?</string>
@@ -410,7 +426,7 @@
     <string name="edit_profile_municipality">Municipality / City</string>
     <string name="edit_profile_province">Province</string>
     <string name="edit_profile_mobile">Mobile number (optional)</string>
-    <string name="edit_profile_pick_area">Tap to choose your barangay</string>
+    <string name="edit_profile_pick_area">Pick from the Bukidnon list</string>
     <string name="edit_profile_save_failed">Couldn\'t save your profile. Check your connection and try again.</string>
     <!-- 5-tab navigation (UI mock phase 2). Settings moved to Home's profile button. -->
     <string name="nav_home">Home</string>

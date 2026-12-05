@@ -100,18 +100,69 @@
                 android:inputType="textCapWords"
                 android:maxLength="40" />
 
+            <!-- Where the farm is: filled in after Stop (offline inside Bukidnon, online lookup
+                 elsewhere); the farmer can correct it. -->
             <TextView
-                android:id="@+id/farmBoundaryArea"
+                android:id="@+id/farmBoundaryAreaStatus"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
                 android:drawablePadding="6dp"
                 android:gravity="center_vertical"
+                android:text="@string/farm_boundary_area_label"
                 android:textColor="@color/cg_accent_green"
-                android:textSize="15sp"
+                android:textSize="14sp"
                 app:drawableStartCompat="@drawable/ic_location"
-                app:drawableTint="@color/cg_accent_green"
-                tools:text="Lourdes, City of Valencia" />
+                app:drawableTint="@color/cg_accent_green" />
+
+            <EditText
+                android:id="@+id/farmBoundaryBarangay"
+                style="@style/Widget.CornGuard.Input"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:hint="@string/auth_barangay_hint"
+                android:importantForAutofill="no"
+                android:inputType="textCapWords"
+                android:maxLength="80" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:orientation="horizontal">
+
+                <EditText
+                    android:id="@+id/farmBoundaryMunicipality"
+                    style="@style/Widget.CornGuard.Input"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="8dp"
+                    android:layout_weight="1"
+                    android:hint="@string/auth_municipality_hint"
+                    android:importantForAutofill="no"
+                    android:inputType="textCapWords"
+                    android:maxLength="80" />
+
+                <EditText
+                    android:id="@+id/farmBoundaryProvince"
+                    style="@style/Widget.CornGuard.Input"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:hint="@string/auth_province_hint"
+                    android:importantForAutofill="no"
+                    android:inputType="textCapWords"
+                    android:maxLength="80" />
+            </LinearLayout>
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/farmBoundaryPickArea"
+                style="@style/Widget.CornGuard.Button.Text"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:minHeight="48dp"
+                android:text="@string/farm_boundary_pick_area" />
 
             <TextView
                 android:layout_width="match_parent"
@@ -132,17 +183,6 @@
             android:visibility="gone"
             tools:text="Too few points were recorded. Walk the whole edge, then tap Stop."
             tools:visibility="visible" />
-
-        <!-- Demo builds only (BuildConfig.DEMO_FARMS_ANYWHERE): farm walked outside Bukidnon. -->
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/farmBoundaryPickArea"
-            style="@style/Widget.CornGuard.Button.Secondary"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:minHeight="48dp"
-            android:text="@string/farm_boundary_pick_area"
-            android:visibility="gone" />
 
         <LinearLayout
             android:layout_width="match_parent"

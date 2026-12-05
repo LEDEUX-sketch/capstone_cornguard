@@ -10,6 +10,7 @@ import androidx.lifecycle.lifecycleScope
 import com.cornguard.app.R
 import com.cornguard.app.databinding.SheetEditProfileBinding
 import com.cornguard.app.di.ServiceLocator
+import com.cornguard.app.location.BarangayResolver
 import com.cornguard.app.ui.common.BarangayPickerBottomSheet
 import com.cornguard.app.ui.common.CornGuardBottomSheet
 import com.cornguard.app.ui.common.runCatchingCancellable
@@ -41,15 +42,13 @@ class EditProfileBottomSheet : CornGuardBottomSheet() {
         binding.editProfileName.doAfterTextChanged { text ->
             binding.editProfileAvatar.text = text?.trim()?.firstOrNull()?.uppercase() ?: ""
         }
-        // Barangay + municipality come from the boundary list as a pair. Typing them freely let a
-        // profile end up as e.g. "Patpat, City of Valencia" (Patpat is in Malaybalay), which the
-        // map and outbreak alerts then can't place.
-        binding.editProfileBarangay.setOnClickListener { pickArea() }
-        binding.editProfileMunicipality.setOnClickListener { pickArea() }
+        // The area is typed freely, anywhere. Inside Bukidnon the picker is the safe shortcut: it fills
+        // the official barangay + municipality pair the outbreak map and alerts match on.
+        binding.editProfilePickArea.setOnClickListener { pickArea() }
         childFragmentManager.setFragmentResultListener(BarangayPickerBottomSheet.RESULT, viewLifecycleOwner) { _, result ->
             binding.editProfileBarangay.setText(result.getString(BarangayPickerBottomSheet.KEY_BARANGAY))
             binding.editProfileMunicipality.setText(result.getString(BarangayPickerBottomSheet.KEY_MUNICIPALITY))
-            binding.editProfileProvince.setText(PROVINCE)
+            binding.editProfileProvince.setText(BarangayResolver.PROVINCE)
         }
 
         val user = ServiceLocator.authRepository.getCurrentUser() ?: return dismiss()
@@ -110,7 +109,5 @@ class EditProfileBottomSheet : CornGuardBottomSheet() {
 
     companion object {
         const val TAG = "EditProfileBottomSheet"
-        /** Every barangay in the picker is in Bukidnon. */
-        private const val PROVINCE = "Bukidnon"
     }
 }

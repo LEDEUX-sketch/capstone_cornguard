@@ -61,8 +61,9 @@ import kotlinx.coroutines.withContext
  * In-app camera with a fixed leaf box ([LeafCameraController], [LeafBoxOverlayView]): the farmer puts
  * one leaf in a square at the centre of the preview. A few times a second the box is checked live:
  * the corn gate on the box ("Corn leaf detected") and photo quality ([LeafQuality]: sharpness,
- * light, glare, holding still), with unclear parts of the box shaded and one hint shown. The shutter
- * works only when the checks pass. Only the box is analysed and saved, because soil, sky and hands
+ * light, glare, holding still), with unclear parts of the box shaded and one hint shown. There is no
+ * shutter button: once the checks pass on a few checks in a row ([AutoCapture]), the photo is taken
+ * by itself. Only the box is analysed and saved, because soil, sky and hands
  * in the frame make the model call healthy leaves diseased (ML_V5_FIELD_RETRAINING.md §9). The box is
  * fixed on purpose: the models classify an image, they can't find leaves, and a close-up of one leaf
  * is what they were trained on.
@@ -86,6 +87,7 @@ class ScanFragment : Fragment() {
     /** The in-app camera; null until first opened, or if its config can't be read (then: fallback). */
     private var camera: LeafCameraController? = null
     private var captureConfig: CaptureConfig? = null
+    private var autoCapture: AutoCapture? = null
 
     // System Back while the camera is open closes it instead of leaving the Scan tab.
     private val closeCameraOnBack = object : OnBackPressedCallback(false) {
@@ -135,7 +137,6 @@ class ScanFragment : Fragment() {
         requireActivity().onBackPressedDispatcher.addCallback(viewLifecycleOwner, closeFrameStepOnBack)
         requireActivity().onBackPressedDispatcher.addCallback(viewLifecycleOwner, closeCameraOnBack)
         binding.scanCameraClose.setOnClickListener { closeLiveCamera() }
-        binding.scanShutterButton.setOnClickListener { onShutter() }
         binding.scanArea.setOnClickListener {
             val signedIn = ServiceLocator.authRepository.getCurrentUser() != null
             findNavController().navigate(if (signedIn) R.id.profileFragment else R.id.authFragment)
@@ -244,7 +245,7 @@ class ScanFragment : Fragment() {
         b.scanBoxOverlay.boxCenterY = config.boxCenterY
         b.scanBoxOverlay.clear()
         b.scanCameraHint.setText(R.string.scan_camera_starting)
-        b.scanShutterButton.isEnabled = false
+        autoCapture = AutoCapture(config.autoCaptureReadyChecks)
         b.scanCameraLayer.visibility = View.VISIBLE
         closeCameraOnBack.isEnabled = true
         // The preview's ViewPort exists only once it is laid out.
@@ -272,6 +273,8 @@ class ScanFragment : Fragment() {
         val b = _binding ?: return
         if (b.scanCameraLayer.visibility != View.VISIBLE) return
         val decision = status.decision
+        val auto = autoCapture ?: return
+        val takeNow = auto.onCheck(decision)
         b.scanBoxOverlay.show(status.quality.cells, ready = decision.canCapture && decision.hint == CaptureHint.READY)
         b.scanCameraHint.setText(
             when (decision.hint) {
@@ -279,14 +282,14 @@ class ScanFragment : Fragment() {
                 CaptureHint.TOO_DARK -> R.string.scan_camera_too_dark
                 CaptureHint.GLARE -> R.string.scan_camera_glare
                 CaptureHint.HOLD_STILL -> R.string.scan_camera_hold_still
-                CaptureHint.READY -> R.string.scan_camera_ready
+                CaptureHint.READY -> if (takeNow) R.string.scan_camera_capturing else R.string.scan_camera_ready
             }
         )
         b.scanCameraHint.setTextColor(
             if (decision.hint == CaptureHint.READY) ContextCompat.getColor(requireContext(), R.color.cg_accent_green)
             else 0xFFFFFFFF.toInt()
         )
-        b.scanShutterButton.isEnabled = decision.canCapture
+        if (takeNow) takeLivePhoto()
     }
 
     private fun closeLiveCamera() {
@@ -297,11 +300,13 @@ class ScanFragment : Fragment() {
         closeCameraOnBack.isEnabled = false
     }
 
-    /** Shutter: the photo, then the GPS/farm check, then the box crop goes to the gate and the model. */
-    private fun onShutter() {
+    /**
+     * Taken by itself once the leaf box is ready ([AutoCapture]): the photo, then the GPS/farm check,
+     * then the box crop goes to the gate and the model.
+     */
+    private fun takeLivePhoto() {
         val controller = camera ?: return
         val config = captureConfig ?: return
-        binding.scanShutterButton.isEnabled = false
         controller.pause(true)
         val takenAt = System.currentTimeMillis()
         val dir = File(requireContext().cacheDir, "scan_capture").apply { mkdirs() }
@@ -313,6 +318,7 @@ class ScanFragment : Fragment() {
             onSaved = { saved -> onLivePhoto(saved, takenAt, config) },
             onFailed = {
                 setProcessing(false)
+                autoCapture?.reset()
                 controller.pause(false)
                 context?.let { ctx -> Toast.makeText(ctx, R.string.scan_camera_failed, Toast.LENGTH_SHORT).show() }
             },

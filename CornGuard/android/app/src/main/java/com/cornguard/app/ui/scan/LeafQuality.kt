@@ -19,7 +19,9 @@ import kotlin.math.abs
  * @property glarePixelLevel a grey value at or above this counts as a blown-out (glare) pixel.
  * @property maxGlareFraction whole box: more glare pixels than this fraction = glare.
  * @property cellGlareFraction a grid cell with more glare pixels than this fraction is shaded.
- * @property requireCornToCapture the shutter needs the corn check to pass (false = only advise).
+ * @property requireCornToCapture the photo needs the corn check to pass (false = only advise).
+ * @property autoCaptureReadyChecks the photo is taken by itself after this many live checks in a
+ *   row are ready ([AutoCapture]); at [analysesPerSecond] = 3, 3 checks ≈ one second held steady.
  */
 data class CaptureConfig(
     val analysesPerSecond: Int,
@@ -36,6 +38,7 @@ data class CaptureConfig(
     val maxGlareFraction: Double,
     val cellGlareFraction: Double,
     val requireCornToCapture: Boolean,
+    val autoCaptureReadyChecks: Int,
 ) {
     init {
         require(analysesPerSecond in 1..10) { "analyses_per_second must be 1–10" }
@@ -43,6 +46,7 @@ data class CaptureConfig(
         require(boxCenterY in 0f..1f) { "box_center_y must be in [0, 1]" }
         require(grid in 1..8) { "grid must be 1–8" }
         require(sampleSize >= grid * 4) { "sample_size too small for the grid" }
+        require(autoCaptureReadyChecks in 1..30) { "auto_capture_ready_checks must be 1–30" }
     }
 }
 
@@ -167,7 +171,7 @@ class LeafQuality(private val config: CaptureConfig) {
 }
 
 /**
- * Whether the shutter may be pressed, and the one hint to show. Corn first (a sharp photo of the
+ * Whether a photo may be taken, and the one hint to show. Corn first (a sharp photo of the
  * wrong thing is useless), then light, then steadiness.
  *
  * @param cornProbability the corn gate's score for the box; null = no gate bundled (checks skipped).
@@ -188,5 +192,38 @@ object CaptureDecision {
         }
         val cornOk = cornDetected || !config.requireCornToCapture
         return Decision(hint, canCapture = cornOk && quality.passes, cornDetected = cornDetected)
+    }
+}
+
+/**
+ * Takes the photo without a button: once the leaf box is ready (corn leaf detected and the photo
+ * checks pass) on [CaptureConfig.autoCaptureReadyChecks] live checks in a row, [onCheck] returns
+ * true exactly once. Any check that isn't ready starts the count again, so one lucky frame while
+ * the phone is still moving doesn't fire it. "Not sure this is corn" never fires it, even when
+ * [CaptureConfig.requireCornToCapture] is off: an automatic photo should only be of a corn leaf.
+ * Call [reset] whenever the camera opens again or a photo attempt fails.
+ */
+class AutoCapture(private val readyChecksNeeded: Int) {
+    private var readyInARow = 0
+    private var fired = false
+
+    /** How many ready checks in a row so far (for the on-screen countdown). */
+    val progress: Int get() = readyInARow
+
+    /** Feeds one live check; true = take the photo now. */
+    fun onCheck(decision: CaptureDecision.Decision): Boolean {
+        if (fired) return false
+        val ready = decision.canCapture && decision.hint == CaptureHint.READY
+        readyInARow = if (ready) readyInARow + 1 else 0
+        if (readyInARow >= readyChecksNeeded) {
+            fired = true
+            return true
+        }
+        return false
+    }
+
+    fun reset() {
+        readyInARow = 0
+        fired = false
     }
 }
