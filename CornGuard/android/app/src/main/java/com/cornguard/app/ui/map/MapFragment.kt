@@ -318,13 +318,14 @@ class MapFragment : Fragment() {
                     }
             }
         }
-        // My Farms pins: only the signed-in farmer's own farms (the backend never returns others').
+        // My Farms: only the signed-in farmer's own farms, pin + walked outline. From the phone
+        // (FarmRepository), so a farm shows right after it is recorded, offline or not yet uploaded.
         viewLifecycleOwner.lifecycleScope.launch {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 ServiceLocator.authRepository.observeAuthState()
                     .flatMapLatest { user ->
                         if (user == null) flowOf(emptyList())
-                        else ServiceLocator.userFarmRepository.observeFarmsForUser(user.uid)
+                        else ServiceLocator.farmRepository.observeFarms(user.uid)
                     }
                     .catch { emit(emptyList()) }
                     .collect { farms ->
@@ -496,6 +497,12 @@ class MapFragment : Fragment() {
                     put("municipality", f.municipality)
                     f.latitude?.let { put("latitude", it) }
                     f.longitude?.let { put("longitude", it) }
+                    // The walked edge as [[lat, lng], ...], drawn as the farm's outline.
+                    if (f.hasBoundary) {
+                        put("boundary", JSONArray().apply {
+                            f.boundary!!.forEach { p -> put(JSONArray().put(p.lat).put(p.lng)) }
+                        })
+                    }
                 })
             }
         }

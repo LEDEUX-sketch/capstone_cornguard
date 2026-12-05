@@ -375,7 +375,9 @@
 
     // ---- Map ----
     // Canvas renderer: one <canvas> for 464 polygons instead of 464 SVG paths.
-    const MAX_ZOOM = 16;
+    // 19 = OpenStreetMap's closest zoom, so a farmer can zoom in to their own farm's outline.
+    // Satellite has no closer photos past 16 and is enlarged from there.
+    const MAX_ZOOM = 19;
     // trackResize off: Leaflet's own handler re-centres on every resize, so the map jumped each time
     // the soft keyboard opened or closed for the search. Here the top-left stays put instead.
     const map = L.map('map', { zoomControl: false, preferCanvas: true, maxZoom: MAX_ZOOM, trackResize: false })
@@ -778,8 +780,16 @@
       if (farmLayer) map.removeLayer(farmLayer);
       farmLayer = L.layerGroup();
       const icon = L.divIcon({ className: '', iconSize: [30, 38], iconAnchor: [15, 37], popupAnchor: [0, -34], html: farmSvg(30) });
+      const colour = BRAND[theme()];
       latestFarms.forEach((farm) => {
         if (farm.latitude == null || farm.longitude == null) return;
+        // The walked boundary, if the farm has one: outline with a light fill, under the reports.
+        if (Array.isArray(farm.boundary) && farm.boundary.length >= 3) {
+          L.polygon(farm.boundary, {
+            color: colour, weight: 3, opacity: 0.95, fillColor: colour, fillOpacity: 0.18,
+            interactive: true, bubblingMouseEvents: false
+          }).bindPopup(() => farmPopupHtml(farm)).addTo(farmLayer);
+        }
         // Under the report markers (0 and up), so a pin never hides the farmer's own report there.
         L.marker([farm.latitude, farm.longitude], { icon, zIndexOffset: -500, keyboard: false })
           .bindPopup(() => farmPopupHtml(farm))
