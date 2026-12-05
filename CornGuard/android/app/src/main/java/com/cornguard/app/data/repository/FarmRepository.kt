@@ -3,6 +3,7 @@ package com.cornguard.app.data.repository
 import com.cornguard.app.data.local.db.dao.FarmDao
 import com.cornguard.app.data.local.db.entity.FarmEntity
 import com.cornguard.app.data.model.Farm
+import com.cornguard.app.data.remote.convex.convexRejectionMessage
 import com.cornguard.app.location.Area
 import com.cornguard.app.location.FarmGeometry
 import com.cornguard.app.location.GeoPoint
@@ -144,7 +145,9 @@ class FarmRepository(
                         dao.markUploaded(farm.localId, cloudId)
                         onUploaded()
                     }
-                    result.onFailure { allOk = false; dao.setSyncError(farm.localId, it.message?.take(MAX_ERROR_CHARS)) }
+                    // Only a server rejection (e.g. farm limit reached) is kept to show in My Farms; a
+                    // dropped connection just stays "waiting for internet".
+                    result.onFailure { allOk = false; dao.setSyncError(farm.localId, it.convexRejectionMessage()?.take(MAX_ERROR_CHARS)) }
                 }
             }
         }

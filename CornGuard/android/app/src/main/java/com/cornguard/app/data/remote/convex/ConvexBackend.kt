@@ -82,6 +82,13 @@ internal inline fun <reified T> CornGuardConvexClient.observe(
     .flowOn(Dispatchers.IO)
     .catch { emit(fallback) }
 
+/**
+ * The message a Convex function rejected the call with (`throw new ConvexError("…")`), or null when
+ * the call failed for another reason (no connection, timeout, server fault).
+ */
+internal fun Throwable.convexRejectionMessage(): String? =
+    (this as? dev.convex.android.ConvexError)?.data?.trim()?.removeSurrounding("\"")?.ifBlank { null }
+
 /** Server messages from `ConvexError` arrive JSON-quoted; strip that for display. */
 internal fun Throwable.readableConvexMessage(): String {
     val raw = message?.lineSequence()?.firstOrNull()?.trim().orEmpty()

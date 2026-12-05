@@ -369,6 +369,7 @@
     <string name="farm_area_hectares">%1$s ha</string>
     <string name="farm_no_boundary">no boundary: record a new farm to scan here</string>
     <string name="farm_waiting_upload">waiting for internet to upload</string>
+    <string name="farm_upload_failed">couldn\'t upload: %1$s</string>
     <string name="location_gate_title">Allow your location</string>
     <string name="location_gate_message">To record your farm, CornGuard follows your phone\'s GPS while you walk around the edge of your field.\n\nOn the next screen, choose <b>Precise</b> and <b>While using the app</b>. Approximate location is too rough to trace a farm.</string>
     <string name="location_gate_continue">Continue</string>

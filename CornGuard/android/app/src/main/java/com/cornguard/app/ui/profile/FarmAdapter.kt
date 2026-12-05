@@ -27,6 +27,7 @@ class FarmAdapter(private val onRemove: (Farm) -> Unit) : ListAdapter<Farm, Farm
             farm.areaSqM?.let { context.getString(R.string.farm_area_hectares, String.format(Locale.US, "%.2f", it / 10_000)) },
             when {
                 !farm.hasBoundary -> context.getString(R.string.farm_no_boundary)
+                !farm.isUploaded && farm.syncError != null -> context.getString(R.string.farm_upload_failed, farm.syncError)
                 !farm.isUploaded -> context.getString(R.string.farm_waiting_upload)
                 else -> null
             }
