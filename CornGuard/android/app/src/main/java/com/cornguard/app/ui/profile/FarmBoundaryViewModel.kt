@@ -1,5 +1,7 @@
 package com.cornguard.app.ui.profile
 
+import android.location.LocationManager
+import android.os.SystemClock
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.cornguard.app.BuildConfig
@@ -10,6 +12,7 @@ import com.cornguard.app.location.FarmGeometry
 import com.cornguard.app.location.GeoPoint
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -23,9 +26,16 @@ enum class BoundaryPhase { READY, RECORDING, STOPPED, SAVED }
 data class BoundaryUiState(
     val phase: BoundaryPhase = BoundaryPhase.READY,
     val points: List<GeoPoint> = emptyList(),
-    /** Latest GPS fix (kept as a point or not) and its accuracy in metres. */
+    /** Latest fix (kept as a point or not) and its accuracy in metres. */
     val position: GeoPoint? = null,
     val accuracyM: Float? = null,
+    /**
+     * The latest fix came from satellite GPS. False = only a rough Wi-Fi / mobile-network position so
+     * far, which is shown on the map but never kept as a boundary point.
+     */
+    val satellite: Boolean = false,
+    /** No satellite fix after [FarmBoundaryViewModel.SLOW_GPS_MS]: tell the farmer to go outside. */
+    val slowGps: Boolean = false,
     val walkedM: Double = 0.0,
     val areaSqM: Double = 0.0,
     val gapToStartM: Double = 0.0,
@@ -75,16 +85,35 @@ class FarmBoundaryViewModel : ViewModel() {
     private fun listenToGps() {
         gpsJob?.cancel()
         gpsJob = viewModelScope.launch {
+            var lastSatelliteAt = 0L
+            val slowTimer = launch {
+                delay(SLOW_GPS_MS)
+                _state.update { if (!it.satellite) it.copy(slowGps = true) else it }
+            }
             ServiceLocator.locationHelper.gpsUpdates()
-                .catch { _state.update { it.copy(gpsFailed = true) } }
+                .catch {
+                    slowTimer.cancel()
+                    _state.update { it.copy(gpsFailed = true) }
+                }
                 .collect { fix ->
+                    val satellite = fix.provider == LocationManager.GPS_PROVIDER
+                    val now = SystemClock.elapsedRealtime()
+                    if (satellite) {
+                        lastSatelliteAt = now
+                        slowTimer.cancel()
+                    } else if (lastSatelliteAt != 0L && now - lastSatelliteAt < SATELLITE_HOLD_MS) {
+                        return@collect // satellites are working: don't flicker to the rough position
+                    }
                     val point = GeoPoint(fix.latitude, fix.longitude)
                     val accuracy = if (fix.hasAccuracy()) fix.accuracy else null
-                    if (_state.value.phase == BoundaryPhase.RECORDING) recording.offer(point, accuracy)
+                    // Only satellite fixes become boundary points; network positions are too coarse.
+                    if (satellite && _state.value.phase == BoundaryPhase.RECORDING) recording.offer(point, accuracy)
                     _state.update {
                         it.copy(
                             position = point,
                             accuracyM = accuracy,
+                            satellite = satellite,
+                            slowGps = if (satellite) false else it.slowGps,
                             gpsFailed = false,
                             points = if (it.phase == BoundaryPhase.RECORDING) recording.points else it.points,
                             walkedM = if (it.phase == BoundaryPhase.RECORDING) recording.walkedM() else it.walkedM,
@@ -154,5 +183,12 @@ class FarmBoundaryViewModel : ViewModel() {
 
     override fun onCleared() {
         gpsJob?.cancel()
+    }
+
+    companion object {
+        /** Without a satellite fix for this long, the screen tells the farmer to go outside. */
+        const val SLOW_GPS_MS = 20_000L
+        /** After a satellite fix, rough network positions are ignored for this long. */
+        const val SATELLITE_HOLD_MS = 10_000L
     }
 }

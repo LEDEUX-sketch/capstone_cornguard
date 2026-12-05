@@ -366,7 +366,10 @@
     <string name="farm_boundary_instructions_recording">Walk along the edge of your farm. Tap Stop when you\'re back at the starting point.</string>
     <string name="farm_boundary_instructions_stopped">Check the green shape on the map. Name your farm and save it, or tap Start over.</string>
     <string name="farm_boundary_stats">%1$d points · %2$d m walked · %3$s ha</string>
-    <string name="farm_boundary_gps_waiting">GPS: waiting for a signal…</string>
+    <string name="farm_boundary_gps_waiting">GPS: searching for satellites…</string>
+    <string name="farm_boundary_gps_searching_slow">GPS: still searching for satellites. Go outside under open sky, away from roofs and tall trees. Wi-Fi and mobile data don\'t give GPS.</string>
+    <string name="farm_boundary_gps_rough">GPS: searching for satellites… Rough spot from Wi-Fi/mobile data (±%1$d m), not used for the boundary.</string>
+    <string name="farm_boundary_gps_rough_slow">GPS: still searching for satellites. Rough spot from Wi-Fi/mobile data (±%1$d m) only. Go outside under open sky, away from roofs and tall trees.</string>
     <string name="farm_boundary_gps_good">GPS: good (±%1$d m)</string>
     <string name="farm_boundary_gps_weak">GPS: weak (±%1$d m). Points are skipped until it improves. Move to open sky.</string>
     <string name="farm_boundary_gps_off">GPS: stopped</string>

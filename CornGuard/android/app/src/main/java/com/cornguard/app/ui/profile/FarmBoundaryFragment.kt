@@ -175,7 +175,13 @@ class FarmBoundaryFragment : Fragment() {
         b.farmBoundaryGps.text = when {
             state.gpsFailed -> getString(R.string.farm_boundary_gps_failed)
             state.phase == BoundaryPhase.STOPPED || state.phase == BoundaryPhase.SAVED -> getString(R.string.farm_boundary_gps_off)
-            state.accuracyM == null && state.position == null -> getString(R.string.farm_boundary_gps_waiting)
+            !state.satellite && state.accuracyM != null -> getString(
+                if (state.slowGps) R.string.farm_boundary_gps_rough_slow else R.string.farm_boundary_gps_rough,
+                state.accuracyM.toInt()
+            )
+            !state.satellite -> getString(
+                if (state.slowGps) R.string.farm_boundary_gps_searching_slow else R.string.farm_boundary_gps_waiting
+            )
             state.accuracyM != null && state.accuracyM > BoundaryRecording.MAX_ACCURACY_M ->
                 getString(R.string.farm_boundary_gps_weak, state.accuracyM.toInt())
             state.accuracyM != null -> getString(R.string.farm_boundary_gps_good, state.accuracyM.toInt())

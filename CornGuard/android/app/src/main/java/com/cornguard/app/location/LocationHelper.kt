@@ -80,15 +80,19 @@ class LocationHelper(private val appContext: Context) {
     }
 
     /**
-     * Live GPS fixes, about one a second, for walking a farm boundary (FarmBoundaryFragment). Uses
-     * the GPS provider only: network location is far too coarse for a field edge. Works offline.
-     * GPS stays on until the collector stops.
+     * Live fixes for walking a farm boundary (FarmBoundaryFragment): satellite GPS about once a
+     * second, plus a rough Wi-Fi / mobile-network position every few seconds when the phone offers
+     * one. Callers must keep only [LocationManager.GPS_PROVIDER] fixes as boundary points (check
+     * [Location.getProvider]); the rough ones only show the farmer that the phone knows roughly where
+     * it is while satellites are being found, which indoors or under a roof can be never. Works
+     * offline. Fails (closes with an error) if GPS is switched off, at the start or later, instead of
+     * waiting forever. Stays on until the collector stops.
      */
     @SuppressLint("MissingPermission")
     fun gpsUpdates(): Flow<Location> = callbackFlow {
         val manager = appContext.getSystemService<LocationManager>()
-        if (manager == null) {
-            close()
+        if (manager == null || !runCatching { manager.isProviderEnabled(LocationManager.GPS_PROVIDER) }.getOrDefault(false)) {
+            close(IllegalStateException("GPS is switched off"))
             return@callbackFlow
         }
         val listener = object : LocationListener {
@@ -99,11 +103,18 @@ class LocationHelper(private val appContext: Context) {
             @Deprecated("Deprecated in Java")
             override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) = Unit
             override fun onProviderEnabled(provider: String) = Unit
-            override fun onProviderDisabled(provider: String) = Unit
+            override fun onProviderDisabled(provider: String) {
+                if (provider == LocationManager.GPS_PROVIDER) close(IllegalStateException("GPS was switched off"))
+            }
         }
         runCatching {
             manager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1_000L, 0f, listener, Looper.getMainLooper())
         }.onFailure { close(it) }
+        if (runCatching { manager.isProviderEnabled(LocationManager.NETWORK_PROVIDER) }.getOrDefault(false)) {
+            runCatching {
+                manager.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 5_000L, 0f, listener, Looper.getMainLooper())
+            }
+        }
         awaitClose { manager.removeUpdates(listener) }
     }
 
