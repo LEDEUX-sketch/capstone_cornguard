@@ -11,7 +11,6 @@ data class UserProfile(
     val userId: String,
     val displayName: String,
     val email: String?,
-    val mobileNumber: String?,
     val barangay: String,
     val municipality: String,
     val province: String,

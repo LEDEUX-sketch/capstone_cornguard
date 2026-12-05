@@ -144,8 +144,11 @@ class FarmBoundaryViewModel : ViewModel() {
             val inBukidnon = withContext(Dispatchers.Default) {
                 ServiceLocator.barangayResolver.resolve(middle.lat, middle.lng)
             }
+            // Online names are snapped to the bundled list's spelling when they match a listed place.
             val area = inBukidnon?.let { Area(it.name, it.municipality, it.province) }
-                ?: ServiceLocator.placeLookup.reverse(middle.lat, middle.lng)
+                ?: ServiceLocator.placeLookup.reverse(middle.lat, middle.lng)?.let { found ->
+                    withContext(Dispatchers.Default) { ServiceLocator.phPlaces.match(found)?.area } ?: found
+                }
             _state.update {
                 if (it.phase != BoundaryPhase.STOPPED) it
                 else it.copy(area = area ?: Area("", "", ""), areaNotFound = area == null, resolving = false)

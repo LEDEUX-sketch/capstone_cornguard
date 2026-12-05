@@ -150,8 +150,14 @@ showing Bukidnon's barangay boundaries over OpenStreetMap, with one dot per veri
   - **Farms:** can be walked and saved anywhere. Outside Bukidnon, `location/PlaceLookup` (an
     OpenStreetMap Nominatim reverse lookup, online) fills in barangay, municipality and province.
     The farmer can correct them, or type them if offline.
-  - **Profile and sign-up area fields:** typed freely. "Pick from the Bukidnon list" fills in the
-    official names.
+  - **Area fields (sign-up, Edit Profile, farm screen):** suggest real places as you type from
+    `assets/geo/ph-places.txt`. That is every barangay in the Philippines with its town and province,
+    from the PSA's PSGC, and is rebuilt with `gis/ph-places/build_ph_places.py`. The list is read by
+    `location/PhPlaces` and shown by `ui/common/AreaFields`.
+    - Picking a barangay fills all three fields.
+    - Saving only accepts a place from the list, so each place has one spelling.
+    - Inside Bukidnon the names are the outbreak map's own.
+    - Online farm lookups are snapped to the list's spelling when they match.
   - **Map search (app and admin):** lists Bukidnon places from the bundled file first, then other
     places in the Philippines found online (Photon).
   - **Maps:** still draw only Bukidnon's outlines. Outbreak levels and alerts only exist for

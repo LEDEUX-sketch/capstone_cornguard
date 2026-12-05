@@ -115,8 +115,10 @@
 
             <!-- Typed freely (any place in the Philippines); inside Bukidnon the picker fills all
                  three with the official names the outbreak map uses. -->
-            <EditText
+            <AutoCompleteTextView
                 android:id="@+id/editProfileBarangay"
+                android:completionThreshold="2"
+                android:dropDownHeight="wrap_content"
                 style="@style/Widget.CornGuard.Input"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -140,8 +142,10 @@
                 android:layout_marginTop="22dp"
                 android:text="@string/edit_profile_municipality" />
 
-            <EditText
+            <AutoCompleteTextView
                 android:id="@+id/editProfileMunicipality"
+                android:completionThreshold="2"
+                android:dropDownHeight="wrap_content"
                 style="@style/Widget.CornGuard.Input"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -157,8 +161,10 @@
                 android:layout_marginTop="22dp"
                 android:text="@string/edit_profile_province" />
 
-            <EditText
+            <AutoCompleteTextView
                 android:id="@+id/editProfileProvince"
+                android:completionThreshold="2"
+                android:dropDownHeight="wrap_content"
                 style="@style/Widget.CornGuard.Input"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -166,22 +172,6 @@
                 android:importantForAutofill="no"
                 android:inputType="textCapWords"
                 android:maxLength="80" />
-
-            <TextView
-                style="@style/TextAppearance.CornGuard.Label"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="22dp"
-                android:text="@string/edit_profile_mobile" />
-
-            <EditText
-                android:id="@+id/editProfileMobile"
-                style="@style/Widget.CornGuard.Input"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
-                android:importantForAutofill="no"
-                android:inputType="phone" />
         </LinearLayout>
     </ScrollView>
 </LinearLayout>

@@ -15,8 +15,10 @@ import com.cornguard.app.R
 import com.cornguard.app.databinding.FragmentAuthBinding
 import com.cornguard.app.di.ServiceLocator
 import com.cornguard.app.location.BarangayResolver
+import com.cornguard.app.location.Area
 import com.cornguard.app.permissions.LocationAccessGate
 import com.cornguard.app.ui.common.BarangayPickerBottomSheet
+import com.cornguard.app.ui.common.AreaFields
 import com.cornguard.app.ui.profile.FarmBoundaryFragment
 import kotlinx.coroutines.launch
 
@@ -30,6 +32,7 @@ class AuthFragment : Fragment() {
 
     private var _binding: FragmentAuthBinding? = null
     private val binding get() = _binding!!
+    private var areaFields: AreaFields? = null
     private val viewModel: AuthViewModel by viewModels()
     private val locationGate = LocationAccessGate(this)
 
@@ -75,11 +78,17 @@ class AuthFragment : Fragment() {
 
         // The area is typed freely (any place). Inside Bukidnon the picker (same as Edit Profile) is the
         // shortcut that fills the official barangay + municipality pair the outbreak map matches on.
+        val area = AreaFields(binding.barangayInput, binding.municipalityInput, binding.provinceInput)
+        areaFields = area
         binding.authPickAreaButton.setOnClickListener { pickArea() }
         childFragmentManager.setFragmentResultListener(BarangayPickerBottomSheet.RESULT, viewLifecycleOwner) { _, result ->
-            binding.barangayInput.setText(result.getString(BarangayPickerBottomSheet.KEY_BARANGAY))
-            binding.municipalityInput.setText(result.getString(BarangayPickerBottomSheet.KEY_MUNICIPALITY))
-            binding.provinceInput.setText(BarangayResolver.PROVINCE)
+            area.fill(
+                Area(
+                    result.getString(BarangayPickerBottomSheet.KEY_BARANGAY).orEmpty(),
+                    result.getString(BarangayPickerBottomSheet.KEY_MUNICIPALITY).orEmpty(),
+                    BarangayResolver.PROVINCE,
+                )
+            )
         }
 
         binding.authSkipButton.setOnClickListener {
@@ -106,14 +115,19 @@ class AuthFragment : Fragment() {
                     binding.emailInput.text.toString().trim(),
                     binding.passwordInput.text.toString()
                 )
-                AuthMode.REGISTER -> viewModel.register(
-                    displayName = binding.displayNameInput.text.toString().trim(),
-                    email = binding.emailInput.text.toString().trim(),
-                    password = binding.passwordInput.text.toString(),
-                    barangay = binding.barangayInput.text.toString().trim(),
-                    municipality = binding.municipalityInput.text.toString().trim(),
-                    province = binding.provinceInput.text.toString().trim()
-                )
+                AuthMode.REGISTER -> {
+                    // Only a place from the list, so one place is never spelled two ways. (All blank
+                    // goes through: the ViewModel then asks for the missing fields.)
+                    val listed = areaFields?.listedArea() ?: return@setOnClickListener
+                    viewModel.register(
+                        displayName = binding.displayNameInput.text.toString().trim(),
+                        email = binding.emailInput.text.toString().trim(),
+                        password = binding.passwordInput.text.toString(),
+                        barangay = listed.barangay,
+                        municipality = listed.municipality,
+                        province = listed.province
+                    )
+                }
             }
         }
 
@@ -252,6 +266,7 @@ class AuthFragment : Fragment() {
 
     override fun onDestroyView() {
         super.onDestroyView()
+        areaFields = null
         _binding = null
     }
 }

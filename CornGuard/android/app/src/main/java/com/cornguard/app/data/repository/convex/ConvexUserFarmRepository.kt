@@ -53,7 +53,7 @@ class ConvexUserFarmRepository(
             .map { dto -> dto?.toUserProfile()?.also { areaStore.put(it.userId, it.barangay, it.municipality, it.province) } }
 
     /**
-     * Accepts the former Firestore field names (`display_name`, `mobile_number`) as well as the
+     * Accepts the former Firestore field name `display_name` as well as the
      * Convex ones. Only profile fields are editable; anything else is rejected.
      */
     override suspend fun completeOnboarding() {
@@ -113,7 +113,6 @@ class ConvexUserFarmRepository(
             userId = userId,
             displayName = name,
             email = email,
-            mobileNumber = mobileNumber,
             barangay = barangay,
             municipality = municipality,
             province = province,
@@ -144,7 +143,6 @@ class ConvexUserFarmRepository(
     private companion object {
         val PROFILE_FIELDS = mapOf(
             "display_name" to "displayName", "displayName" to "displayName",
-            "mobile_number" to "mobileNumber", "mobileNumber" to "mobileNumber",
             "barangay" to "barangay", "municipality" to "municipality", "province" to "province"
         )
     }

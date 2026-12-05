@@ -115,8 +115,10 @@
                 app:drawableStartCompat="@drawable/ic_location"
                 app:drawableTint="@color/cg_accent_green" />
 
-            <EditText
+            <AutoCompleteTextView
                 android:id="@+id/farmBoundaryBarangay"
+                android:completionThreshold="2"
+                android:dropDownHeight="wrap_content"
                 style="@style/Widget.CornGuard.Input"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -132,8 +134,10 @@
                 android:layout_marginTop="6dp"
                 android:orientation="horizontal">
 
-                <EditText
+                <AutoCompleteTextView
                     android:id="@+id/farmBoundaryMunicipality"
+                    android:completionThreshold="2"
+                    android:dropDownHeight="wrap_content"
                     style="@style/Widget.CornGuard.Input"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
@@ -144,8 +148,10 @@
                     android:inputType="textCapWords"
                     android:maxLength="80" />
 
-                <EditText
+                <AutoCompleteTextView
                     android:id="@+id/farmBoundaryProvince"
+                    android:completionThreshold="2"
+                    android:dropDownHeight="wrap_content"
                     style="@style/Widget.CornGuard.Input"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"

@@ -126,8 +126,10 @@
             android:layout_gravity="end"
             android:text="@string/auth_forgot_password_action" />
 
-        <EditText
+        <AutoCompleteTextView
             android:id="@+id/barangayInput"
+            android:completionThreshold="2"
+            android:dropDownHeight="wrap_content"
             style="@style/Widget.CornGuard.Input"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -138,8 +140,10 @@
             android:maxLength="80"
             android:visibility="gone" />
 
-        <EditText
+        <AutoCompleteTextView
             android:id="@+id/municipalityInput"
+            android:completionThreshold="2"
+            android:dropDownHeight="wrap_content"
             style="@style/Widget.CornGuard.Input"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -150,8 +154,10 @@
             android:maxLength="80"
             android:visibility="gone" />
 
-        <EditText
+        <AutoCompleteTextView
             android:id="@+id/provinceInput"
+            android:completionThreshold="2"
+            android:dropDownHeight="wrap_content"
             style="@style/Widget.CornGuard.Input"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"

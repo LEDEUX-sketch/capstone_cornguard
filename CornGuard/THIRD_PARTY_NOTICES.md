@@ -26,6 +26,15 @@ Attribution, as the product requests: "© ESA WorldCover project 2021 / Contains
 Sentinel data (2021) processed by ESA WorldCover consortium". Barangay outlines and PSGC codes are
 the NAMRIA/PSA boundaries described above. Built by `gis/demo-farm-areas/build_demo_farm_areas.py`.
 
+## Philippine place list: `android/app/src/main/assets/geo/ph-places.txt`
+
+This is the type-ahead list on the Barangay, Municipality and Province fields. It holds every
+barangay with its municipality or city and its province. The names come from the **Philippine
+Standard Geographic Code (PSGC)** © Philippine Statistics Authority (PSA,
+https://psa.gov.ph/classification/psgc/), downloaded through the PSGC API
+(https://psgc.gitlab.io/api/) on 2026-12-05. Bukidnon's rows use the bundled boundary names below
+instead. Built by `gis/ph-places/build_ph_places.py`.
+
 ## Barangay names (and the earlier outlines)
 
 The barangay and municipality names, and the app's outlines before 2026-11-29, come from a

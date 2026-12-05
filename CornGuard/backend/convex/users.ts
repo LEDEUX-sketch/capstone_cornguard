@@ -17,7 +17,6 @@ async function toProfile(ctx: QueryCtx, user: Doc<"users">) {
     userId: user._id,
     email: user.email ?? null,
     displayName: user.name ?? null,
-    mobileNumber: user.mobileNumber ?? null,
     barangay: user.barangay ?? "",
     municipality: user.municipality ?? "",
     province: user.province ?? "",
@@ -82,6 +81,7 @@ export const update = mutation({
     barangay: v.optional(v.string()),
     municipality: v.optional(v.string()),
     province: v.optional(v.string()),
+    // No longer collected: still accepted (and ignored) so older app builds can save a profile.
     mobileNumber: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
@@ -91,7 +91,6 @@ export const update = mutation({
     if (args.barangay !== undefined) patch.barangay = args.barangay;
     if (args.municipality !== undefined) patch.municipality = args.municipality;
     if (args.province !== undefined) patch.province = args.province;
-    if (args.mobileNumber !== undefined) patch.mobileNumber = args.mobileNumber;
     await ctx.db.patch(user._id, patch);
   },
 });

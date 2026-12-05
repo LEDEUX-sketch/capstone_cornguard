@@ -402,6 +402,7 @@
     <string name="farm_boundary_too_few">Too few GPS points were recorded. Tap Start over and walk the whole edge before tapping Stop.</string>
     <string name="farm_boundary_too_small">The shape is too small to be a farm. Tap Start over and walk the whole edge.</string>
     <string name="farm_boundary_too_large">The shape is larger than 500 ha. Tap Start over and walk only your farm\'s edge.</string>
+    <string name="area_not_in_list">Pick the barangay from the list as you type, so it matches its town and province.</string>
     <string name="farm_boundary_area_label">Where is this farm? Check or correct it.</string>
     <string name="farm_boundary_area_looking_up">Looking up where this farm is…</string>
     <string name="farm_boundary_area_not_found">Couldn\'t find this place online. Type its barangay, municipality and province.</string>
@@ -426,7 +427,6 @@
     <string name="edit_profile_barangay">Barangay</string>
     <string name="edit_profile_municipality">Municipality / City</string>
     <string name="edit_profile_province">Province</string>
-    <string name="edit_profile_mobile">Mobile number (optional)</string>
     <string name="edit_profile_pick_area">Pick from the Bukidnon list</string>
     <string name="edit_profile_save_failed">Couldn\'t save your profile. Check your connection and try again.</string>
     <!-- 5-tab navigation (UI mock phase 2). Settings moved to Home's profile button. -->

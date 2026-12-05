@@ -31,6 +31,7 @@ import com.cornguard.app.data.sync.ShareQueue
 import com.cornguard.app.data.repository.local.LocalDiagnosisHistoryRepository
 import com.cornguard.app.data.repository.local.LocalDiseaseReferenceRepository
 import com.cornguard.app.location.BarangayResolver
+import com.cornguard.app.location.PhPlaces
 import com.cornguard.app.location.PlaceLookup
 import com.cornguard.app.location.LocationHelper
 import com.cornguard.app.model.CornGate
@@ -100,6 +101,11 @@ object ServiceLocator {
     /** GPS → barangay over the bundled Bukidnon boundaries (parsed once, ~430 KB). */
     val barangayResolver: BarangayResolver by lazy {
         BarangayResolver(appContext.assets.open(BarangayResolver.ASSET_PATH).bufferedReader().use { it.readText() })
+    }
+
+    /** Every barangay in the Philippines, for the area fields' type-ahead list (~500 KB). */
+    val phPlaces: PhPlaces by lazy {
+        PhPlaces(appContext.assets.open(PhPlaces.ASSET_PATH).bufferedReader().use { it.readText() })
     }
 
     /** Online place names for a farm outside Bukidnon (OpenStreetMap reverse lookup). */

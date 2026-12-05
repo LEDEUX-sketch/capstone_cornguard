@@ -99,7 +99,6 @@ Fields:
 - `user_id`
 - `display_name`
 - `email` — optional depending registration method
-- `mobile_number` — optional depending registration method
 - `role`
 - `barangay`
 - `municipality`

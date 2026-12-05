@@ -33,6 +33,7 @@ import com.cornguard.app.location.Area
 import com.cornguard.app.location.BarangayResolver
 import com.cornguard.app.location.BoundaryRecording
 import com.cornguard.app.permissions.LocationAccessGate
+import com.cornguard.app.ui.common.AreaFields
 import com.cornguard.app.ui.common.BarangayPickerBottomSheet
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import kotlinx.coroutines.launch
@@ -91,16 +92,12 @@ class FarmBoundaryFragment : Fragment() {
         binding.farmBoundaryRestart.setOnClickListener {
             viewModel.reset()
             binding.farmBoundaryName.text = null
-            fillingArea = true
-            listOf(binding.farmBoundaryBarangay, binding.farmBoundaryMunicipality, binding.farmBoundaryProvince)
-                .forEach { it.text = null }
-            fillingArea = false
+            areaFields?.fill(Area("", "", ""))
         }
         binding.farmBoundaryName.doAfterTextChanged { render(viewModel.state.value) }
-        val b = binding
-        // Where the farm is: filled in after Stop, corrected by typing or (inside Bukidnon) the picker.
-        listOf(b.farmBoundaryBarangay, b.farmBoundaryMunicipality, b.farmBoundaryProvince).forEach { field ->
-            field.doAfterTextChanged { if (!fillingArea) viewModel.chooseArea(typedArea()) }
+        // Where the farm is: filled in after Stop, corrected from the type-ahead list or the picker.
+        areaFields = AreaFields(binding.farmBoundaryBarangay, binding.farmBoundaryMunicipality, binding.farmBoundaryProvince) {
+            viewModel.chooseArea(it)
         }
         binding.farmBoundaryPickArea.setOnClickListener {
             if (childFragmentManager.findFragmentByTag(BarangayPickerBottomSheet.TAG) == null) {
@@ -108,13 +105,13 @@ class FarmBoundaryFragment : Fragment() {
             }
         }
         childFragmentManager.setFragmentResultListener(BarangayPickerBottomSheet.RESULT, viewLifecycleOwner) { _, result ->
-            viewModel.chooseArea(
-                Area(
-                    result.getString(BarangayPickerBottomSheet.KEY_BARANGAY).orEmpty(),
-                    result.getString(BarangayPickerBottomSheet.KEY_MUNICIPALITY).orEmpty(),
-                    BarangayResolver.PROVINCE,
-                )
+            val picked = Area(
+                result.getString(BarangayPickerBottomSheet.KEY_BARANGAY).orEmpty(),
+                result.getString(BarangayPickerBottomSheet.KEY_MUNICIPALITY).orEmpty(),
+                BarangayResolver.PROVINCE,
             )
+            areaFields?.fill(picked)
+            viewModel.chooseArea(picked)
         }
         setUpWebView()
 
@@ -163,6 +160,10 @@ class FarmBoundaryFragment : Fragment() {
         if (name.isEmpty()) return
         val owner = if (forNewAccount) null else ServiceLocator.authRepository.getCurrentUser()?.uid
         if (!forNewAccount && owner == null) return
+        // Only a place from the list, so one place is never spelled two ways.
+        val area = areaFields?.listedArea() ?: return
+        if (!area.isComplete) return
+        viewModel.chooseArea(area)
         viewLifecycleOwner.lifecycleScope.launch {
             // Same cap as the backend (users.createFarm MAX_FARMS).
             val count = ServiceLocator.farmRepository.getFarms(owner).size
@@ -212,7 +213,7 @@ class FarmBoundaryFragment : Fragment() {
         val stopped = state.phase == BoundaryPhase.STOPPED
         val canName = stopped && state.problem == null && !state.resolving && state.area != null
         b.farmBoundarySaveGroup.visibility = if (canName) View.VISIBLE else View.GONE
-        state.area?.let { showArea(it) }
+        state.area?.let { area -> areaFields?.takeIf { it.area != area }?.fill(area) }
         b.farmBoundaryAreaStatus.setText(
             if (state.areaNotFound) R.string.farm_boundary_area_not_found else R.string.farm_boundary_area_label
         )
@@ -249,26 +250,7 @@ class FarmBoundaryFragment : Fragment() {
         if (state.phase == BoundaryPhase.SAVED) onSaved()
     }
 
-    /** Set while the fields are filled from the state, so it isn't echoed back as a correction. */
-    private var fillingArea = false
-
-    private fun typedArea() = Area(
-        binding.farmBoundaryBarangay.text.toString(),
-        binding.farmBoundaryMunicipality.text.toString(),
-        binding.farmBoundaryProvince.text.toString(),
-    )
-
-    /** Puts [area] in the three fields, leaving any that already match alone (keeps the cursor). */
-    private fun showArea(area: Area) {
-        val b = _binding ?: return
-        fillingArea = true
-        listOf(
-            b.farmBoundaryBarangay to area.barangay,
-            b.farmBoundaryMunicipality to area.municipality,
-            b.farmBoundaryProvince to area.province,
-        ).forEach { (field, value) -> if (field.text.toString() != value) field.setText(value) }
-        fillingArea = false
-    }
+    private var areaFields: AreaFields? = null
 
     private fun drawOnMap(state: BoundaryUiState) {
         if (!pageReady) return
@@ -374,6 +356,7 @@ class FarmBoundaryFragment : Fragment() {
             destroy()
         }
         super.onDestroyView()
+        areaFields = null
         _binding = null
         pageReady = false
     }

@@ -13,7 +13,6 @@ data class UserDto(
     val userId: String,
     val email: String? = null,
     val displayName: String? = null,
-    val mobileNumber: String? = null,
     val barangay: String = "",
     val municipality: String = "",
     val province: String = "",
