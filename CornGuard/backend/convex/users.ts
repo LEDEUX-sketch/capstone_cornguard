@@ -2,7 +2,6 @@ import { ConvexError, v } from "convex/values";
 import { Doc, Id } from "./_generated/dataModel";
 import { mutation, query, QueryCtx } from "./_generated/server";
 import { currentUserId, requireActiveUser, requireUser } from "./lib/access";
-import { isKnownBarangay } from "./outbreakAlerts";
 
 /** Most farms one farmer can save (My Farms). */
 // Per account. Farms are outbreak units (lib/outbreakRules.farmUnit), so keep it to a realistic number.
@@ -99,8 +98,8 @@ export const update = mutation({
 
 /**
  * Saves a farm (My Farms): the edge the farmer walked with GPS in the app (Start/Stop), plus the
- * Bukidnon barangay its middle falls in (the app resolves it from the bundled boundaries and sends
- * the official names). `latitude`/`longitude` are that middle point. Farms are private: only their
+ * area its middle falls in. Anywhere: inside Bukidnon the app sends the official barangay names
+ * from the bundled boundaries; elsewhere the names come from an online lookup the farmer can edit. `latitude`/`longitude` are that middle point. Farms are private: only their
  * owner can list them, and a farm's location leaves the owner only with a scan they share.
  *
  * Boundaries are recorded offline and uploaded later, so the call is idempotent on `clientId`: a
@@ -130,13 +129,20 @@ export const createFarm = mutation({
     }
     const name = args.name.trim();
     if (name.length < 1 || name.length > 40) throw new ConvexError("Give the farm a name (up to 40 characters).");
-    if (!isKnownBarangay(args.barangay, args.municipality)) {
-      throw new ConvexError("Pick a spot inside Bukidnon: farms can only be saved on the outbreak map's area.");
+    const barangay = args.barangay.trim();
+    const municipality = args.municipality.trim();
+    const province = args.province.trim();
+    if (!barangay || !municipality || !province) {
+      throw new ConvexError("Fill in the farm's barangay, municipality and province.");
+    }
+    if (!Number.isFinite(args.latitude) || !Number.isFinite(args.longitude) ||
+        Math.abs(args.latitude) > 90 || Math.abs(args.longitude) > 180) {
+      throw new ConvexError("The farm's location is not valid.");
     }
     if (args.boundary !== undefined) validateBoundary(args.boundary, args.areaSqM);
     const existing = await ctx.db.query("farms").withIndex("by_owner", (q) => q.eq("ownerId", user._id)).take(MAX_FARMS);
     if (existing.length >= MAX_FARMS) throw new ConvexError(`You can save up to ${MAX_FARMS} farms.`);
-    return await ctx.db.insert("farms", { ownerId: user._id, ...args, name });
+    return await ctx.db.insert("farms", { ownerId: user._id, ...args, name, barangay, municipality, province });
   },
 });
 

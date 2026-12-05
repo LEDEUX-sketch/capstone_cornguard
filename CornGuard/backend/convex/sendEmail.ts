@@ -30,31 +30,42 @@ function gmail() {
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 
-/** Sign-up / sign-in verification code (emailOtp.ts). */
+/** Sign-up / sign-in verification code, or a forgot-password code (emailOtp.ts). */
 export const sendCode = internalAction({
-  args: { to: v.string(), code: v.string(), minutes: v.number() },
-  handler: async (_ctx, { to, code, minutes }) => {
+  args: {
+    to: v.string(),
+    code: v.string(),
+    minutes: v.number(),
+    purpose: v.optional(v.union(v.literal("verify"), v.literal("reset"))),
+  },
+  handler: async (_ctx, { to, code, minutes, purpose }) => {
     const mail = gmail();
     if (!mail) {
       console.error("Email sending is not set up: set GMAIL_USER and GMAIL_APP_PASSWORD.");
       throw new ConvexError(SEND_FAILED);
     }
-    const text =
-      `Your CornGuard verification code is ${code}\n\n` +
-      `Enter it in the app to confirm your email. It expires in ${minutes} minutes.\n\n` +
-      "If you didn't try to sign up or sign in to CornGuard, you can ignore this email.";
+    const reset = purpose === "reset";
+    const what = reset ? "password reset code" : "verification code";
+    const use = reset
+      ? `Enter it in the app with your new password. It expires in ${minutes} minutes.`
+      : `Enter it in the app to confirm your email. It expires in ${minutes} minutes.`;
+    const ignore = reset
+      ? "If you didn't ask to reset your CornGuard password, you can ignore this email. Your password stays the same."
+      : "If you didn't try to sign up or sign in to CornGuard, you can ignore this email.";
+    const text = `Your CornGuard ${what} is ${code}\n\n${use}\n\n${ignore}`;
     const html =
       `<div style="font-family:Arial,sans-serif;font-size:15px;color:#1e261c">` +
-      `<p>Your CornGuard verification code is</p>` +
+      `<p>Your CornGuard ${what} is</p>` +
       `<p style="font-size:30px;font-weight:700;letter-spacing:6px;margin:12px 0">${code}</p>` +
-      `<p>Enter it in the app to confirm your email. It expires in ${minutes} minutes.</p>` +
-      `<p style="color:#696a5b;font-size:13px">If you didn't try to sign up or sign in to CornGuard, you can ignore this email.</p>` +
+      `<p>${use}</p>` +
+      `<p style="color:#696a5b;font-size:13px">${esc(ignore)}</p>` +
       `</div>`;
+    const subject = reset ? `Reset your CornGuard password: ${code}` : `Your CornGuard code: ${code}`;
     try {
       await mail.transport.sendMail({
         from: `"CornGuard" <${mail.user}>`,
         to,
-        subject: `Your CornGuard code: ${code}`,
+        subject,
         text,
         html,
       });

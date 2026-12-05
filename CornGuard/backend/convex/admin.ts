@@ -260,8 +260,7 @@ export const mapReports = query({
 /**
  * Admin map: every farm a farmer walked with GPS in the app (My Farms → Start/Stop), with its
  * exact outline and owner. Pin-only farms have no outline and are left out. Wherever the farm is:
- * a demo build can save a farm walked outside Bukidnon under a picked Bukidnon barangay, and the
- * outline still shows where it was walked. Admin only, like `mapReports`; farmers only ever see
+ * farms can be saved outside Bukidnon too, and the outline shows where it was walked. Admin only, like `mapReports`; farmers only ever see
  * their own farms (users.farmsForUser).
  */
 export const walkedFarms = query({

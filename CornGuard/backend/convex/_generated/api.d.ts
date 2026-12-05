@@ -26,6 +26,7 @@ import type * as lib_barangayCentroids from "../lib/barangayCentroids.js";
 import type * as lib_mapPrivacy from "../lib/mapPrivacy.js";
 import type * as lib_outbreakRules from "../lib/outbreakRules.js";
 import type * as lib_outbreakValidation from "../lib/outbreakValidation.js";
+import type * as lib_scanReview from "../lib/scanReview.js";
 import type * as lib_verificationLog from "../lib/verificationLog.js";
 import type * as lib_weeklyReports from "../lib/weeklyReports.js";
 import type * as notifications from "../notifications.js";
@@ -63,6 +64,7 @@ declare const fullApi: ApiFromModules<{
   "lib/mapPrivacy": typeof lib_mapPrivacy;
   "lib/outbreakRules": typeof lib_outbreakRules;
   "lib/outbreakValidation": typeof lib_outbreakValidation;
+  "lib/scanReview": typeof lib_scanReview;
   "lib/verificationLog": typeof lib_verificationLog;
   "lib/weeklyReports": typeof lib_weeklyReports;
   notifications: typeof notifications;

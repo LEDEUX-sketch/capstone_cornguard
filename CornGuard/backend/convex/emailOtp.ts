@@ -20,20 +20,42 @@ export const TEST_DOMAINS = ["cornguard.app", "test.dev"];
 export const EmailOtp = Email({
   id: "email-otp",
   maxAge: CODE_MINUTES * 60,
-  async generateVerificationToken() {
-    const digits = new Uint32Array(1);
-    crypto.getRandomValues(digits);
-    return String(digits[0] % 1_000_000).padStart(6, "0");
-  },
+  generateVerificationToken: sixDigits,
   // Convex Auth passes the action ctx as a second argument; its Email typing (from Auth.js) omits it.
-  sendVerificationRequest: sendCode as unknown as (params: { identifier: string; token: string }) => Promise<void>,
+  sendVerificationRequest: ((params: CodeParams, ctx: GenericActionCtx<DataModel>) =>
+    sendCode(params, ctx, "verify")) as unknown as (params: CodeParams) => Promise<void>,
 });
 
-async function sendCode({ identifier: email, token }: { identifier: string; token: string }, ctx: GenericActionCtx<DataModel>) {
+/**
+ * Forgot password: the same kind of 6-digit code, emailed with reset wording. The app sends
+ * `{ email, flow: "reset" }` to get it, then `{ email, code, newPassword, flow: "reset-verification" }`,
+ * which changes the password, signs out the account's other sessions and returns a new session.
+ */
+export const PasswordResetOtp = Email({
+  id: "password-reset-otp",
+  maxAge: CODE_MINUTES * 60,
+  generateVerificationToken: sixDigits,
+  sendVerificationRequest: ((params: CodeParams, ctx: GenericActionCtx<DataModel>) =>
+    sendCode(params, ctx, "reset")) as unknown as (params: CodeParams) => Promise<void>,
+});
+
+type CodeParams = { identifier: string; token: string };
+
+async function sixDigits() {
+  const digits = new Uint32Array(1);
+  crypto.getRandomValues(digits);
+  return String(digits[0] % 1_000_000).padStart(6, "0");
+}
+
+async function sendCode(
+  { identifier: email, token }: CodeParams,
+  ctx: GenericActionCtx<DataModel>,
+  purpose: "verify" | "reset",
+) {
   const domain = email.split("@")[1]?.toLowerCase() ?? "";
   if (process.env.AUTH_DEV_CODES === "1" && TEST_DOMAINS.includes(domain)) {
     await ctx.runMutation(internal.devAccounts.storeAuthCode, { email, code: token });
     return;
   }
-  await ctx.runAction(internal.sendEmail.sendCode, { to: email, code: token, minutes: CODE_MINUTES });
+  await ctx.runAction(internal.sendEmail.sendCode, { to: email, code: token, minutes: CODE_MINUTES, purpose });
 }
