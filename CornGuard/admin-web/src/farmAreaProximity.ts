@@ -33,6 +33,12 @@ export type DemoFarmArea = {
   /** GeoJSON Polygon coordinates: rings of [lng, lat]. */
   coordinates: number[][][];
   reports: DemoReport[];
+  /**
+   * Set for a real farm a farmer walked with GPS in the app (admin.walkedFarms), shown through the
+   * same layer and card as the demo areas. Its reports are its own verified shares; with no real
+   * barangay level, a disease shared in the last 7 days shows as Mild.
+   */
+  walked?: { name: string; ownerName: string; pointCount: number; recordedAt: number | null };
 };
 
 export type LatLng = { lat: number; lng: number };

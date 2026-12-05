@@ -1,6 +1,6 @@
 import { useQuery } from 'convex/react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { MapContainer, TileLayer, GeoJSON, Marker, Polygon, Popup, ZoomControl, useMap } from 'react-leaflet';
+import { MapContainer, TileLayer, GeoJSON, Marker, Popup, ZoomControl, useMap } from 'react-leaflet';
 import { api } from '../convex';
 // More detailed than the app's copy (philippines-json-maps "hires", same barangay names); rebuilt
 // with scripts/build-boundaries.mjs. Source and credits: THIRD_PARTY_NOTICES.md.
@@ -308,17 +308,37 @@ type WalkedFarm = {
   boundary: { lat: number; lng: number }[];
   areaSqM: number | null;
   recordedAt: number | null;
+  reports: { diseaseCode: string; count: number; confidence: number; daysAgo: number; verifiedBy: 'auto' | 'admin'; active: boolean }[];
 };
 
-function walkedFarmBounds(farms: WalkedFarm[]) {
-  const b = L.latLngBounds([]);
-  farms.forEach((f) => f.boundary.forEach((p) => b.extend([p.lat, p.lng])));
-  return b;
-}
-
-function areaText(sqM: number | null) {
-  if (sqM == null) return 'area not recorded';
-  return sqM >= 10_000 ? `${(sqM / 10_000).toFixed(2)} ha` : `${Math.round(sqM).toLocaleString()} m²`;
+/**
+ * A walked farm in the demo-area shape, so it uses the same dot / outline, colours, farm card and
+ * impact zone. Area ids start with "walked:" so they never clash with demo ids.
+ */
+function walkedToArea(f: WalkedFarm): DemoFarmArea {
+  const ring = f.boundary.map((p) => [p.lng, p.lat]);
+  const [first, last] = [ring[0], ring[ring.length - 1]];
+  if (first[0] !== last[0] || first[1] !== last[1]) ring.push(first);
+  const n = f.boundary.length;
+  return {
+    areaId: `walked:${f.farmId}`,
+    barangay: f.barangay,
+    municipality: f.municipality,
+    areaHa: (f.areaSqM ?? 0) / 10_000,
+    cropPct: 0,
+    centerLat: f.boundary.reduce((s, p) => s + p.lat, 0) / n,
+    centerLng: f.boundary.reduce((s, p) => s + p.lng, 0) / n,
+    coordinates: [ring],
+    reports: f.reports.map((r) => ({
+      diseaseCode: r.diseaseCode,
+      count: r.count,
+      confidence: r.confidence,
+      daysAgo: r.daysAgo,
+      verifiedBy: r.verifiedBy,
+      sampleLevel: r.active ? 'mild' : 'past',
+    })),
+    walked: { name: f.name, ownerName: f.ownerName, pointCount: f.boundary.length, recordedAt: f.recordedAt },
+  };
 }
 
 // ─── Basemap: Map (OSM, default) or Satellite (Esri imagery + place labels) ───
@@ -994,9 +1014,16 @@ export default function MapPage() {
   // Bukidnon on a demo build). On by default.
   const [showWalked, setShowWalked] = useState(true);
   const walkedFarms = useQuery(api.admin.walkedFarms, showWalked ? {} : 'skip') as WalkedFarm[] | undefined;
+  const walkedAreas = useMemo(() => (showWalked ? walkedFarms ?? [] : []).map(walkedToArea), [showWalked, walkedFarms]);
+  // Every farm drawn on the map: walked farms first (on top in the card's nearest list), then demo areas.
+  const farmAreas = useMemo(
+    () => [...walkedAreas, ...(showFarms ? demoAreas ?? [] : [])],
+    [walkedAreas, showFarms, demoAreas],
+  );
   const zoomToWalkedFarms = () => {
-    if (!map || !walkedFarms?.length) return;
-    const b = walkedFarmBounds(walkedFarms);
+    if (!map || !walkedAreas.length) return;
+    const b = L.latLngBounds([]);
+    walkedAreas.forEach((a) => a.coordinates[0].forEach(([lng, lat]) => b.extend([lat, lng])));
     if (b.isValid()) map.flyToBounds(b, { padding: [40, 40], maxZoom: 18 });
   };
 
@@ -1067,24 +1094,24 @@ export default function MapPage() {
   );
   const farmLevels = useMemo(() => {
     const m = new Map<string, FarmLevel | null>();
-    (demoAreas ?? []).forEach((a) => m.set(a.areaId, farmLevel(farmDiseases(a, realLevels), includeFarmDisease)));
+    farmAreas.forEach((a) => m.set(a.areaId, farmLevel(farmDiseases(a, realLevels), includeFarmDisease)));
     return m;
-  }, [demoAreas, realLevels, includeFarmDisease]);
+  }, [farmAreas, realLevels, includeFarmDisease]);
   const selectedFarm = useMemo(
-    () => (selectedFarmId ? demoAreas?.find((a) => a.areaId === selectedFarmId) ?? null : null),
-    [demoAreas, selectedFarmId],
+    () => (selectedFarmId ? farmAreas.find((a) => a.areaId === selectedFarmId) ?? null : null),
+    [farmAreas, selectedFarmId],
   );
   const zone = useMemo(() => {
-    if (!selectedFarm || !zoneRadius || !demoAreas) return null;
+    if (!selectedFarm || !zoneRadius) return null;
     return impactZone({
       origin: { kind: 'farm_area', id: selectedFarm.areaId, point: { lat: selectedFarm.centerLat, lng: selectedFarm.centerLng } },
       radiusM: zoneRadius,
-      areas: demoAreas,
+      areas: farmAreas,
       real: realLevels,
       reports: detections ?? [],
       include: includeFarmDisease,
     });
-  }, [selectedFarm, zoneRadius, demoAreas, realLevels, detections, includeFarmDisease]);
+  }, [selectedFarm, zoneRadius, farmAreas, realLevels, detections, includeFarmDisease]);
   const zoneIds = useMemo(() => new Set(zone?.farms.map((f) => f.area.areaId) ?? []), [zone]);
   const selectFarm = (areaId: string) => {
     setSelectedFarmId(areaId);
@@ -1288,7 +1315,7 @@ export default function MapPage() {
             <button type="button" onClick={() => changeFilters(EMPTY_FILTERS)}>Reset</button>
           </div>
         )}
-        {showFarms && selectedFarm && (
+        {selectedFarm && (
           <FarmCard
             area={selectedFarm}
             diseases={farmDiseases(selectedFarm, realLevels)}
@@ -1297,7 +1324,7 @@ export default function MapPage() {
             zone={zone}
             onSelectFarm={(id) => {
               selectFarm(id);
-              const next = demoAreas?.find((a) => a.areaId === id);
+              const next = farmAreas.find((a) => a.areaId === id);
               if (next && map) map.panTo([next.centerLat, next.centerLng]);
             }}
             onClose={() => setSelectedFarmId(null)}
@@ -1407,9 +1434,10 @@ export default function MapPage() {
           />
 
           {/* D-13 demo farm areas, after the barangays so a click on a farm reaches the farm. */}
-          {showFarms && demoAreas && demoAreas.length > 0 && (
+          {farmAreas.length > 0 && (
             <DemoFarmLayer
-              areas={demoAreas}
+              areas={farmAreas}
+              credit={showFarms && !!demoAreas?.length}
               style={{
                 levels: farmLevels,
                 heatOn: showHeat,
@@ -1423,30 +1451,6 @@ export default function MapPage() {
               onSelect={selectFarm}
             />
           )}
-
-          {/* Farms walked in the app: the real outline, above the demo areas. */}
-          {showWalked && walkedFarms?.map((f) => (
-            <Polygon
-              key={f.farmId}
-              positions={f.boundary.map((p) => [p.lat, p.lng] as L.LatLngTuple)}
-              pathOptions={{
-                color: basemap === 'satellite' ? '#ffd60a' : '#1a56db',
-                weight: 3,
-                fillColor: basemap === 'satellite' ? '#ffd60a' : '#1a56db',
-                fillOpacity: 0.2,
-              }}
-            >
-              <Popup>
-                <div className="map-popup">
-                  <strong>{f.name}</strong> (walked farm)<br />
-                  Farmer: {f.ownerName}<br />
-                  Saved under: {f.barangay}, {f.municipality}<br />
-                  {areaText(f.areaSqM)} · {f.boundary.length} GPS points
-                  {f.recordedAt != null && <><br />Walked {new Date(f.recordedAt).toLocaleString()}</>}
-                </div>
-              </Popup>
-            </Polygon>
-          ))}
 
           {/* Report markers (admin layer, off by default), after the polygons so they stack above them */}
           {showMarkers && visible.map(({ d, sev }, i: number) => {

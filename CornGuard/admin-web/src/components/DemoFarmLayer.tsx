@@ -57,8 +57,11 @@ export function DemoFarmLayer({
   style,
   zone,
   onSelect,
+  credit = true,
 }: {
   areas: readonly DemoFarmArea[];
+  /** Show the WorldCover credit (only while demo areas are on the map). */
+  credit?: boolean;
   style: FarmStyleInputs;
   zone: { center: L.LatLngExpression; radiusM: number } | null;
   onSelect: (areaId: string) => void;
@@ -156,11 +159,12 @@ export function DemoFarmLayer({
 
   // Credit WorldCover while the layer is on.
   useEffect(() => {
+    if (!credit) return;
     map.attributionControl?.addAttribution(DEMO_FARM_ATTRIBUTION);
     return () => {
       map.attributionControl?.removeAttribution(DEMO_FARM_ATTRIBUTION);
     };
-  }, [map]);
+  }, [map, credit]);
 
   return null;
 }
@@ -173,6 +177,10 @@ function radiusLabel(m: number) {
 
 function distanceLabel(m: number) {
   return m === 0 ? 'touching' : m < 1000 ? `${Math.round(m / 10) * 10} m` : `${(m / 1000).toFixed(1)} km`;
+}
+
+function areaHaLabel(ha: number) {
+  return ha >= 1 ? `${ha.toFixed(2)} ha` : `${Math.round(ha * 10_000).toLocaleString()} m²`;
 }
 
 function sharedLabel(daysAgo: number) {
@@ -203,13 +211,26 @@ export function FarmCard({
   const current = diseases.filter((d) => d.level);
   const past = diseases.filter((d) => !d.level);
   return (
-    <aside className="farm-card" aria-label="Simulated farm area">
+    <aside className="farm-card" aria-label={area.walked ? 'Walked farm' : 'Simulated farm area'}>
       <div className="farm-card-header">
-        <div>
-          <div className="farm-card-tag">Simulated farm area (demo)</div>
-          <div className="map-popup-title">{area.barangay}</div>
-          <div className="map-popup-sub">{area.municipality} · {area.areaHa.toFixed(2)} ha · {area.areaId}</div>
-        </div>
+        {area.walked ? (
+          <div>
+            <div className="farm-card-tag">Walked farm (GPS)</div>
+            <div className="map-popup-title">{area.walked.name}</div>
+            <div className="map-popup-sub">
+              {area.walked.ownerName} · {area.barangay}, {area.municipality} · {areaHaLabel(area.areaHa)}
+              <br />
+              {area.walked.pointCount} GPS points
+              {area.walked.recordedAt != null && <> · walked {new Date(area.walked.recordedAt).toLocaleString()}</>}
+            </div>
+          </div>
+        ) : (
+          <div>
+            <div className="farm-card-tag">Simulated farm area (demo)</div>
+            <div className="map-popup-title">{area.barangay}</div>
+            <div className="map-popup-sub">{area.municipality} · {area.areaHa.toFixed(2)} ha · {area.areaId}</div>
+          </div>
+        )}
         <button type="button" className="icon-btn icon-btn-sm" aria-label="Close farm card" onClick={onClose}>&times;</button>
       </div>
 
@@ -224,7 +245,11 @@ export function FarmCard({
               <span className={`map-popup-level ${d.level}`}>{LEVEL_LABEL[d.level!]}</span>
             </div>
             <div className="farm-card-meta">
-              {d.levelSource === 'barangay' ? 'Level of this disease in the barangay' : 'Sample level (no real level in the barangay yet)'}
+              {d.levelSource === 'barangay'
+                ? 'Level of this disease in the barangay'
+                : area.walked
+                  ? 'Shared from this farm (no level in the barangay yet)'
+                  : 'Sample level (no real level in the barangay yet)'}
               <br />
               {d.count} report{d.count === 1 ? '' : 's'} · AI confidence {Math.round(d.confidence * 100)}% ·{' '}
               {d.verifiedBy === 'admin' ? 'verified by an admin' : 'auto-verified'} · shared {sharedLabel(d.daysAgo)}
@@ -283,7 +308,7 @@ export function FarmCard({
                 {zone.farms.slice(0, 5).map((f) => (
                   <li key={f.area.areaId}>
                     <button type="button" className="link-btn" onClick={() => onSelectFarm(f.area.areaId)}>
-                      {f.area.barangay}, {distanceLabel(f.distanceM)}
+                      {f.area.walked ? `${f.area.walked.name} (walked)` : f.area.barangay}, {distanceLabel(f.distanceM)}
                     </button>
                     {f.level && <span className={`map-popup-level ${f.level}`}>{LEVEL_LABEL[f.level]}</span>}
                   </li>
