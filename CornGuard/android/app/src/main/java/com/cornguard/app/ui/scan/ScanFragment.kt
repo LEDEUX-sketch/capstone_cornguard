@@ -59,6 +59,8 @@ import kotlinx.coroutines.withContext
  *  - A guest (signed out) can scan without any of that, but nothing is saved: the result is shown
  *    and then gone ([ResultBottomSheet.newPreview]).
  *
+ * The camera opens by itself when the Scan tab is opened ([cameraAutoOpened]); the button reopens it.
+ *
  * In-app camera with a fixed leaf box ([LeafCameraController], [LeafBoxOverlayView]): the farmer puts
  * one leaf in a square at the centre of the preview. A few times a second the box is checked live:
  * the corn gate ("Corn leaf detected") and photo quality ([LeafQuality]: sharpness,
@@ -93,6 +95,13 @@ class ScanFragment : Fragment() {
     private var camera: LeafCameraController? = null
     private var captureConfig: CaptureConfig? = null
     private var autoCapture: AutoCapture? = null
+
+    /**
+     * Opening the Scan tab (bottom bar or Home's "Scan corn leaf") opens the camera at once, with
+     * the same checks as the button. Once per visit: back from a screen opened from here (record a
+     * farm, profile) shows the Scan screen, and the button reopens the camera.
+     */
+    private var cameraAutoOpened = false
 
     // System Back while the camera is open closes it instead of leaving the Scan tab.
     private val closeCameraOnBack = object : OnBackPressedCallback(false) {
@@ -151,6 +160,11 @@ class ScanFragment : Fragment() {
     override fun onResume() {
         super.onResume()
         renderArea()
+        if (!cameraAutoOpened) {
+            cameraAutoOpened = true
+            // After the next layout pass, so the camera preview has a size.
+            view?.post { if (_binding != null && isResumed) onCameraClicked() }
+        }
     }
 
     // The camera is released when the app goes to the background; the farmer reopens it.
