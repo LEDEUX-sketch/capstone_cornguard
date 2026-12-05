@@ -1865,14 +1865,6 @@ a:hover { text-decoration: underline; text-underline-offset: 2px; }
 .farm-card-nearest li { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 2px 0; }
 .farm-card .link-btn { padding: 0; border: 0; background: none; color: var(--brand-text); font: inherit; text-decoration: underline; cursor: pointer; }
 
-/* Report markers (MapPage, admin layer): fill = severity, shape + letter = disease. White outline +
-   shadow keep them visible on any background. No animation (a constant pulse costs battery and
-   draws the eye away from the heat). */
-.cg-marker { background: none; border: none; }
-.cg-marker svg { display: block; overflow: visible; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.45)); }
-/* Reports 14-28 days old: still shown, but faded — they no longer count toward the level. */
-.cg-marker-recent { opacity: 0.8; }
-
 /* ===== Dashboard: weekly verified reports chart (components/WeeklyReportsCard.tsx) ===== */
 .weekly-range select {
   height: 32px; padding: 0 10px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm);

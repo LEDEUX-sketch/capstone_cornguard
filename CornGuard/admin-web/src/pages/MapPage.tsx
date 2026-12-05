@@ -1,6 +1,6 @@
 import { useQuery } from 'convex/react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { MapContainer, TileLayer, GeoJSON, Marker, Popup, ZoomControl, useMap } from 'react-leaflet';
+import { MapContainer, TileLayer, GeoJSON, ZoomControl, useMap } from 'react-leaflet';
 import { api } from '../convex';
 // More detailed than the app's copy (philippines-json-maps "hires", same barangay names); rebuilt
 // with scripts/build-boundaries.mjs. Source and credits: THIRD_PARTY_NOTICES.md.
@@ -49,9 +49,8 @@ import {
   type FarmLevel,
 } from '../farmAreaProximity';
 
-// Disease markers are an admin-only layer (off by default); the farmers' app shows heat only.
-// Marker fill = severity tier of that barangay+disease: Mild green, Moderate yellow-brown, Severe red
-// (same stops as the heat ramp, so a marker and its barangay agree). Letter colour keeps 4.5:1 on
+// Level colours (farm fills and filter swatches): Mild green, Moderate yellow-brown, Severe red
+// (same stops as the heat ramp, so a farm and its barangay agree). Letter colour keeps 4.5:1 on
 // each fill. KEEP IN SYNC with the app: outbreak-map.html LEVEL.light and values/colors.xml level_*.
 const TIER_COLOR: Record<string, string> = {
   // Pending validation: blue-grey (KEEP IN SYNC with --review-color and the app's outbreak-map.html).
@@ -60,26 +59,18 @@ const TIER_COLOR: Record<string, string> = {
   moderate: '#c9962b',
   severe: '#c62828',
 };
-const TIER_LETTER: Record<string, string> = { review: '#ffffff', mild: '#ffffff', moderate: '#1e1606', severe: '#ffffff' };
 
-// Marker shape + letter = which disease. Replaces caps 3's coloured rings, which were hard to
-// tell apart against the fill colour.
+// Shape + letter = which disease (the filter panel's disease swatches).
 type Mark = { shape: 'circle' | 'square' | 'diamond'; letter: string };
 const DISEASE_MARK: Record<string, Mark> = {
   northern_leaf_blight: { shape: 'circle', letter: 'B' },
   common_rust: { shape: 'square', letter: 'R' },
   gray_leaf_spot: { shape: 'diamond', letter: 'G' },
 };
-const UNKNOWN_MARK: Mark = { shape: 'circle', letter: '?' };
 const NEUTRAL = '#5b5f52';
-// Reports 14-28 days old (stage "recent"): grey, small, no longer counted. Older ones aren't sent.
+// Reports 14-28 days old (stage "recent"): grey, no longer counted. Older ones aren't sent.
 const RECENT_COLOR = '#696a5b';
-const RECENT_SIZE = 18;
 const DAY_MS = 24 * 60 * 60 * 1000;
-
-// Size also tracks severity, so the map stays readable for red-green colourblind viewers
-// instead of relying on hue alone.
-const TIER_SIZE: Record<string, number> = { severe: 28, moderate: 24, review: 24, mild: 20 };
 
 /** One marker as inline SVG (24x24 box): severity-coloured shape, white outline, readable letter. */
 function markerSvg(mark: Mark, fill: string, size: number, letterColor = '#ffffff') {
@@ -94,49 +85,12 @@ function markerSvg(mark: Mark, fill: string, size: number, letterColor = '#fffff
     `font-weight="700" fill="${letterColor}">${mark.letter}</text></svg>`;
 }
 
-/** offset: [x, y] pixels, so reports at the same point sit side by side (see spreadOffsets). */
-function markerIcon(diseaseCode: string, tier: string, recent: boolean, [dx, dy]: [number, number] = [0, 0]) {
-  const size = recent ? RECENT_SIZE : (TIER_SIZE[tier] ?? TIER_SIZE.mild);
-  const fill = recent ? RECENT_COLOR : (TIER_COLOR[tier] ?? NEUTRAL);
-  return L.divIcon({
-    className: recent ? 'cg-marker cg-marker-recent' : 'cg-marker',
-    html: markerSvg(DISEASE_MARK[diseaseCode] ?? UNKNOWN_MARK, fill, size, recent ? '#ffffff' : TIER_LETTER[tier] ?? '#ffffff'),
-    iconSize: [size, size],
-    iconAnchor: [size / 2 - dx, size / 2 - dy],
-    popupAnchor: [dx, dy - size / 2],
-  });
-}
-
-/**
- * Reports at exactly the same coordinates (e.g. two manual picks of one barangay, which share its
- * centroid) would draw as a single dot. Fans each such group out in a small ring, in screen pixels
- * so it reads the same at every zoom. Returns one [dx, dy] per detection, in order.
- * KEEP IN SYNC with spreadOffsets in the app's outbreak-map.html.
- */
-function spreadOffsets(detections: { latitude: number; longitude: number }[]): [number, number][] {
-  const groups = new Map<string, number[]>();
-  detections.forEach((d, i) => {
-    const key = `${d.latitude},${d.longitude}`;
-    groups.set(key, [...(groups.get(key) ?? []), i]);
-  });
-  const offsets = detections.map((): [number, number] => [0, 0]);
-  groups.forEach((idx) => {
-    if (idx.length < 2) return;
-    const radius = 10 + 3 * idx.length;
-    idx.forEach((i, k) => {
-      const angle = (2 * Math.PI * k) / idx.length - Math.PI / 2;
-      offsets[i] = [Math.round(radius * Math.cos(angle)), Math.round(radius * Math.sin(angle))];
-    });
-  });
-  return offsets;
-}
-
 /**
  * Legend overlaid on the map (a real Leaflet control, so it doesn't swallow map drags): the fixed
  * heat scale with the Moderate / Severe cut-offs, "collecting data" hatching, the baseline outline
- * and, when that layer is on, the disease markers.
+ * and the demo farm colours.
  */
-function Legend({ theme, showHeat, showMarkers, showFarms, baseline }: { theme: Theme; showHeat: boolean; showMarkers: boolean; showFarms: boolean; baseline: string }) {
+function Legend({ theme, showHeat, showFarms, baseline }: { theme: Theme; showHeat: boolean; showFarms: boolean; baseline: string }) {
   const map = useMap();
   useEffect(() => {
     const control = new L.Control({ position: 'bottomright' });
@@ -144,8 +98,6 @@ function Legend({ theme, showHeat, showMarkers, showFarms, baseline }: { theme: 
     control.onAdd = () => {
       // Starts collapsed every time the map mounts; only a click on it expands it.
       const div = L.DomUtil.create('div', 'map-legend collapsed');
-      const swatch = (mark: Mark, fill: string, letter?: string) =>
-        `<span class="swatch">${markerSvg(mark, fill, 16, letter)}</span>`;
       const stops = RAMP[theme].map(([t, c]) => `${c} ${t * 100}%`).join(', ');
       const hatch = HATCH[theme];
       // D-13: with the demo farm layer on, heat is per farm (barangays are outlines only).
@@ -170,15 +122,6 @@ function Legend({ theme, showHeat, showMarkers, showFarms, baseline }: { theme: 
           </div>
           <div class="legend-caption">Shade deepens as more farms report, to dark red far above Severe.</div>
           <div class="legend-row"><span class="swatch" style="box-sizing:border-box;border:1px dashed ${hatch.line};background:repeating-linear-gradient(135deg, ${hatch.line} 0 1px, ${hatch.bg} 1px 5px)"></span>Collecting data</div>` : '';
-      const markerRows = showMarkers ? `
-          <h4 class="legend-sub">Disease markers</h4>
-          ${(['severe', 'moderate', 'mild'] as const).map((tier) =>
-            `<div class="legend-row">${swatch({ shape: 'circle', letter: '' }, TIER_COLOR[tier])}${tier[0].toUpperCase() + tier.slice(1)}</div>`).join('')}
-          <div class="legend-row">${swatch({ shape: 'circle', letter: '' }, TIER_COLOR.review)}Under review</div>
-          <div class="legend-row" style="opacity:0.75">${swatch({ shape: 'circle', letter: '' }, RECENT_COLOR)}Reported 2–4 weeks ago</div>
-          ${Object.keys(DISEASE_MARK).map((name) =>
-            `<div class="legend-row">${swatch(DISEASE_MARK[name], NEUTRAL)}${diseaseLabel(name)}</div>`).join('')}` : '';
-
       div.innerHTML = `
         <h4 class="legend-toggle">Legend &#9656;</h4>
         <div class="legend-body">
@@ -186,7 +129,6 @@ function Legend({ theme, showHeat, showMarkers, showFarms, baseline }: { theme: 
           ${heatRows}
           <div class="legend-row"><span class="swatch" style="box-sizing:border-box;border:2px dashed ${TIER_COLOR.review};background:${TIER_COLOR.review}33;border-radius:3px"></span>Under review (awaiting admin validation)</div>
           <div class="legend-row"><span class="swatch" style="box-sizing:border-box;border:2px solid ${baseline};border-radius:3px"></span>Baseline set (click the area for details)</div>
-          ${markerRows}
         </div>
       `;
 
@@ -201,7 +143,7 @@ function Legend({ theme, showHeat, showMarkers, showFarms, baseline }: { theme: 
     return () => {
       control.remove();
     };
-  }, [map, theme, showHeat, showMarkers, showFarms, baseline]);
+  }, [map, theme, showHeat, showFarms, baseline]);
 
   return null;
 }
@@ -995,9 +937,8 @@ export default function MapPage() {
   // The blue-outlined area(s), from a search pick or the panel's "Show on map".
   const highlightedRef = useRef<L.Path[]>([]);
   const theme = useTheme();
-  // Layers: heat on, disease markers off (admin-only detail), street map on.
+  // Layers: heat on, street map on.
   const [showHeat, setShowHeat] = useState(true);
-  const [showMarkers, setShowMarkers] = useState(false);
   const [streetTiles, setStreetTiles] = useState(true);
   // D-13 demo farm areas (simulated): on by default. While on, heat is per farm and barangays are
   // outlines; off, the map is the barangay heat as before. Loaded only while the layer is on.
@@ -1201,7 +1142,6 @@ export default function MapPage() {
   const visible: { d: any; sev: SeverityKey }[] = (detections ?? [])
     .map((d: any) => ({ d, sev: severityKey(d, tierByBarangayDisease) }))
     .filter(({ d, sev }: { d: any; sev: SeverityKey }) => matchesFilters(d.diseaseCode, sev, filters));
-  const offsets = spreadOffsets(visible.map(({ d }) => d));
   const filtering = activeCount(filters) > 0;
   // An open popup was built for the old filters (or its marker is about to disappear).
   const changeFilters = (f: MapFilters) => {
@@ -1273,12 +1213,10 @@ export default function MapPage() {
               ? <><strong>{visible.length}</strong> of {reportCount} verified reports match · last 28 days, in total</>
               : <><strong>{reportCount}</strong> verified report{reportCount === 1 ? '' : 's'} · last 28 days, in total</>)
             : 'Loading reports…'}
-          {showMarkers ? ' · shown as markers' : ''}
         </p>
         <fieldset className="map-layers">
           <legend className="sr-only">Map layers</legend>
           <label><input type="checkbox" checked={showHeat} onChange={(e) => setShowHeat(e.target.checked)} /> Heat</label>
-          <label><input type="checkbox" checked={showMarkers} onChange={(e) => setShowMarkers(e.target.checked)} /> Disease markers</label>
           <label title="Made-up farm areas for demonstration (D-13), coloured per farm. Off: heat per barangay.">
             <input type="checkbox" checked={showFarms} onChange={(e) => setShowFarms(e.target.checked)} /> Demo farm areas (simulated)
             {showFarms && demoAreas === undefined && <span className="map-popup-muted"> · loading…</span>}
@@ -1371,7 +1309,7 @@ export default function MapPage() {
           ) : null}
           <BasemapToggle basemap={basemap} onChange={changeBasemap} />
           <FitBounds data={barangays as any} />
-          <Legend theme={theme} showHeat={showHeat} showMarkers={showMarkers} showFarms={showFarms} baseline={baselineColor(theme, basemap === 'satellite', onTiles)} />
+          <Legend theme={theme} showHeat={showHeat} showFarms={showFarms} baseline={baselineColor(theme, basemap === 'satellite', onTiles)} />
 
           <GeoJSON
             ref={barangayLayerRef}
@@ -1452,50 +1390,6 @@ export default function MapPage() {
             />
           )}
 
-          {/* Report markers (admin layer, off by default), after the polygons so they stack above them */}
-          {showMarkers && visible.map(({ d, sev }, i: number) => {
-            const recent = sev === 'past';
-            const tier = recent ? 'mild' : sev;
-            const daysAgo = Math.max(0, Math.round((Date.now() - d.capturedAt) / DAY_MS));
-            const stat = statByBarangayDisease.get(`${d.barangay}||${d.municipality}||${d.diseaseCode}`);
-            const undetermined = !recent && stat?.monitoringStatus === 'collecting';
-            return (
-              <Marker
-                key={d.recordId}
-                position={[d.latitude, d.longitude]}
-                icon={markerIcon(d.diseaseCode, tier, recent, offsets[i])}
-                // Severe on top, then moderate, then mild; faded past reports always underneath
-                zIndexOffset={recent ? -1000 : tier === 'severe' ? 2000 : tier === 'moderate' ? 1000 : 0}
-              >
-                <Popup>
-                  <div className="map-popup">
-                    <div className="map-popup-title">{diseaseLabel(d.diseaseCode)}</div>
-                    <div className="map-popup-sub">
-                      {d.barangay || 'Unresolved area'}{d.municipality ? `, ${d.municipality}` : ''}
-                    </div>
-                    <hr className="map-popup-rule" />
-                    <div className="map-popup-body">
-                      {recent ? (
-                        <><span className="map-popup-muted">
-                          Reported {daysAgo} days ago · no longer counted in the outbreak level
-                        </span><br /></>
-                      ) : undetermined ? (
-                        <><strong>Outbreak status:</strong>{' '}
-                        <span className="map-popup-level collecting">Undetermined</span><br />
-                        <span className="map-popup-muted">{undeterminedText(stat)}</span><br /></>
-                      ) : (
-                        <><strong>Outbreak level:</strong>{' '}
-                        <span className={`map-popup-level ${tier}`}>{tier}</span><br /></>
-                      )}
-                      <strong>Reported by:</strong> {d.farmerName ?? 'Farmer'}<br />
-                      <strong>Confidence:</strong> {Math.round(d.confidence * 100)}%<br />
-                      <strong>Reported:</strong> {new Date(d.capturedAt).toLocaleDateString()}
-                    </div>
-                  </div>
-                </Popup>
-              </Marker>
-            );
-          })}
         </MapContainer>
       </div>
       <BaselinePanel
@@ -1521,10 +1415,8 @@ export default function MapPage() {
             barangay's own usual level. Moderate starts at 50% of the scale (2× usual), Severe at 80% (3×);
             within a level the colour deepens as more farms report. A barangay shows its hottest disease
             (narrow it with the filter), still-collecting barangays are hatched, and the colour describes the
-            whole barangay, not where the farms are. The optional <strong>disease markers</strong> are one
-            verified report each at its recorded coordinates (admin only): colour = that barangay's level for
-            that disease, shape and letter = the disease (circle B = Northern Leaf Blight, square R = Common
-            Rust, diamond G = Gray Leaf Spot). Following the WHO and DA-BPI definitions of an outbreak
+            whole barangay, not where the farms are. Scans are shared only from a farmer's own registered
+            farm, so a report's place is that farm: see it on <strong>Walked farms</strong>. Following the WHO and DA-BPI definitions of an outbreak
             (disease above its normal level), each barangay first <strong>collects data</strong>: until it has
             at least 4 weeks since its first verified scan and 10 verified scans of any kind (healthy included),
             its outbreak status is <strong>Undetermined</strong> and no alerts are sent. After that, the
