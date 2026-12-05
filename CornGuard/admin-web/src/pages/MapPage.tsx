@@ -1,6 +1,6 @@
 import { useQuery } from 'convex/react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { MapContainer, TileLayer, GeoJSON, Marker, Popup, ZoomControl, useMap } from 'react-leaflet';
+import { MapContainer, TileLayer, GeoJSON, Marker, Polygon, Popup, ZoomControl, useMap } from 'react-leaflet';
 import { api } from '../convex';
 // More detailed than the app's copy (philippines-json-maps "hires", same barangay names); rebuilt
 // with scripts/build-boundaries.mjs. Source and credits: THIRD_PARTY_NOTICES.md.
@@ -291,7 +291,35 @@ function useTheme(): Theme {
   return theme;
 }
 
-const MAX_ZOOM = 16;
+/** Deepest zoom: close enough to see a walked farm outline. Tiles past their native zoom are scaled up. */
+const MAX_ZOOM = 19;
+/** Deepest zoom each tile source actually serves (OSM 19; Esri imagery is reliable to 18, its labels to 16). */
+const OSM_NATIVE_ZOOM = 19;
+const ESRI_IMAGERY_NATIVE_ZOOM = 18;
+const ESRI_LABELS_NATIVE_ZOOM = 16;
+
+/** A farm a farmer walked with GPS in the app (admin.walkedFarms). */
+type WalkedFarm = {
+  farmId: string;
+  name: string;
+  ownerName: string;
+  barangay: string;
+  municipality: string;
+  boundary: { lat: number; lng: number }[];
+  areaSqM: number | null;
+  recordedAt: number | null;
+};
+
+function walkedFarmBounds(farms: WalkedFarm[]) {
+  const b = L.latLngBounds([]);
+  farms.forEach((f) => f.boundary.forEach((p) => b.extend([p.lat, p.lng])));
+  return b;
+}
+
+function areaText(sqM: number | null) {
+  if (sqM == null) return 'area not recorded';
+  return sqM >= 10_000 ? `${(sqM / 10_000).toFixed(2)} ha` : `${Math.round(sqM).toLocaleString()} m²`;
+}
 
 // ─── Basemap: Map (OSM, default) or Satellite (Esri imagery + place labels) ───
 // Streamed like the OSM tiles; nothing bundled. KEEP IN SYNC with the basemap section of
@@ -962,6 +990,15 @@ export default function MapPage() {
     if (!on) setSelectedFarmId(null);
   };
   const barangayHeat = showHeat && !showFarms;
+  // Farms walked with GPS in the app, drawn as their real outline wherever they are (also outside
+  // Bukidnon on a demo build). On by default.
+  const [showWalked, setShowWalked] = useState(true);
+  const walkedFarms = useQuery(api.admin.walkedFarms, showWalked ? {} : 'skip') as WalkedFarm[] | undefined;
+  const zoomToWalkedFarms = () => {
+    if (!map || !walkedFarms?.length) return;
+    const b = walkedFarmBounds(walkedFarms);
+    if (b.isValid()) map.flyToBounds(b, { padding: [40, 40], maxZoom: 18 });
+  };
 
   // Grouped per barangay for the polygon popup, and keyed per barangay+disease so each
   // dot picks up the tier for its own disease rather than the barangay's worst.
@@ -1220,6 +1257,14 @@ export default function MapPage() {
             {showFarms && demoAreas === undefined && <span className="map-popup-muted"> · loading…</span>}
             {showFarms && demoAreas?.length === 0 && <span className="map-popup-muted"> · none loaded</span>}
           </label>
+          <label title="Farm outlines farmers walked with GPS in the app (My Farms), wherever they were walked.">
+            <input type="checkbox" checked={showWalked} onChange={(e) => setShowWalked(e.target.checked)} /> Walked farms
+            {showWalked && walkedFarms === undefined && <span className="map-popup-muted"> · loading…</span>}
+            {showWalked && walkedFarms?.length === 0 && <span className="map-popup-muted"> · none yet</span>}
+            {showWalked && !!walkedFarms?.length && (
+              <> · <button type="button" className="link-button" onClick={zoomToWalkedFarms}>zoom to {walkedFarms.length}</button></>
+            )}
+          </label>
           <label title="Show the OpenStreetMap street map under the barangay boundaries.">
             <input type="checkbox" checked={streetTiles} onChange={(e) => setStreetTiles(e.target.checked)} /> Street map
           </label>
@@ -1278,13 +1323,13 @@ export default function MapPage() {
                 key="esri-imagery"
                 url={`${ESRI}World_Imagery/MapServer/tile/{z}/{y}/{x}`}
                 attribution={ESRI_ATTRIBUTION}
-                maxNativeZoom={MAX_ZOOM}
+                maxNativeZoom={ESRI_IMAGERY_NATIVE_ZOOM}
                 maxZoom={MAX_ZOOM}
               />
               <TileLayer
                 key="esri-labels"
                 url={`${ESRI}Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}`}
-                maxNativeZoom={MAX_ZOOM}
+                maxNativeZoom={ESRI_LABELS_NATIVE_ZOOM}
                 maxZoom={MAX_ZOOM}
               />
             </>
@@ -1293,6 +1338,7 @@ export default function MapPage() {
               key="osm"
               url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
               attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+              maxNativeZoom={OSM_NATIVE_ZOOM}
               maxZoom={MAX_ZOOM}
             />
           ) : null}
@@ -1377,6 +1423,30 @@ export default function MapPage() {
               onSelect={selectFarm}
             />
           )}
+
+          {/* Farms walked in the app: the real outline, above the demo areas. */}
+          {showWalked && walkedFarms?.map((f) => (
+            <Polygon
+              key={f.farmId}
+              positions={f.boundary.map((p) => [p.lat, p.lng] as L.LatLngTuple)}
+              pathOptions={{
+                color: basemap === 'satellite' ? '#ffd60a' : '#1a56db',
+                weight: 3,
+                fillColor: basemap === 'satellite' ? '#ffd60a' : '#1a56db',
+                fillOpacity: 0.2,
+              }}
+            >
+              <Popup>
+                <div className="map-popup">
+                  <strong>{f.name}</strong> (walked farm)<br />
+                  Farmer: {f.ownerName}<br />
+                  Saved under: {f.barangay}, {f.municipality}<br />
+                  {areaText(f.areaSqM)} · {f.boundary.length} GPS points
+                  {f.recordedAt != null && <><br />Walked {new Date(f.recordedAt).toLocaleString()}</>}
+                </div>
+              </Popup>
+            </Polygon>
+          ))}
 
           {/* Report markers (admin layer, off by default), after the polygons so they stack above them */}
           {showMarkers && visible.map(({ d, sev }, i: number) => {
