@@ -21,6 +21,7 @@ import androidx.camera.view.PreviewView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleOwner
 import com.cornguard.app.model.CornGate
+import com.cornguard.app.model.checkAll
 import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.ExecutorService
@@ -62,7 +63,8 @@ object CaptureConfigLoader {
  * why the box drawn on screen, the box checked live and the box cut from the photo match.
  *
  * Live check per frame (at most [CaptureConfig.analysesPerSecond]): crop to the visible area, turn
- * upright, cut the box, run [LeafQuality] and the [CornGate] on the box, then report on the main
+ * upright, cut the box, run [LeafQuality] on the box and the [CornGate] on both the whole view and
+ * the box (both must pass, see [checkAll]), then report on the main
  * thread. Frames arriving faster are dropped (STRATEGY_KEEP_ONLY_LATEST + a time check).
  */
 class LeafCameraController(
@@ -169,12 +171,15 @@ class LeafCameraController(
             val now = SystemClock.elapsedRealtime()
             if (paused.get() || now - lastAnalysisAt < 1000L / config.analysesPerSecond) return
             lastAnalysisAt = now
-            val box = runCatching { boxOf(proxy) }.getOrElse { Log.w(TAG, "live check failed", it); return }
+            val view = runCatching { uprightViewOf(proxy) }.getOrElse { Log.w(TAG, "live check failed", it); return }
+            val box = cropToBox(view, config.boxFraction, config.boxCenterY)
             val sample = Bitmap.createScaledBitmap(box, config.sampleSize, config.sampleSize, true)
             val pixels = IntArray(config.sampleSize * config.sampleSize)
             sample.getPixels(pixels, 0, config.sampleSize, 0, 0, config.sampleSize, config.sampleSize)
             val report = quality.analyse(pixels, config.sampleSize)
-            val gateResult = gate?.let { g -> runCatching { g.check(box) }.getOrNull() }
+            // Both the whole view and the box must look like corn: the box alone is a close-up, on
+            // which the gate takes other plants' leaves for corn ([checkAll]).
+            val gateResult = gate?.let { g -> runCatching { g.checkAll(view, box) }.getOrNull() }
             val decision = CaptureDecision.decide(
                 report, gateResult?.cornProbability, gateResult?.threshold ?: DEFAULT_CORN_THRESHOLD, config
             )
@@ -182,17 +187,15 @@ class LeafCameraController(
         }
     }
 
-    /** The leaf box of one analysis frame: visible area only, upright, then the centred square. */
-    private fun boxOf(proxy: ImageProxy): Bitmap {
+    /** One analysis frame as the farmer sees it: visible area only, upright. */
+    private fun uprightViewOf(proxy: ImageProxy): Bitmap {
         val full = proxy.toBitmap()
         val crop = proxy.cropRect
         val visible = Bitmap.createBitmap(full, crop.left, crop.top, crop.width(), crop.height())
-        val upright = if (proxy.imageInfo.rotationDegrees == 0) visible else Bitmap.createBitmap(
+        return if (proxy.imageInfo.rotationDegrees == 0) visible else Bitmap.createBitmap(
             visible, 0, 0, visible.width, visible.height,
             Matrix().apply { postRotate(proxy.imageInfo.rotationDegrees.toFloat()) }, true
         )
-        val b = LeafBox.boxIn(upright.width, upright.height, config.boxFraction, config.boxCenterY)
-        return Bitmap.createBitmap(upright, b.left, b.top, b.width, b.height)
     }
 
     companion object {

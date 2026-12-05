@@ -26,8 +26,8 @@ import java.nio.channels.FileChannel
  * The image it is given is resized to the input size with no centre crop, which is how the gate was
  * trained and evaluated on whole photos (ml/artifacts/corn-gate-v1/gate_evaluation.md: 99.68% of
  * corn test images accepted, 99.67% of not-corn rejected at threshold 0.5). The in-app scan camera
- * gives it the leaf box (a close-up of one leaf), live and at capture; that input has not been
- * evaluated yet — see claude/09_ML_MODEL_CONTRACT.md.
+ * gives it both the whole view and the leaf box ([checkAll]), live and at capture, because on the
+ * box alone (a close-up) it accepts other plants' leaves — see claude/09_ML_MODEL_CONTRACT.md.
  */
 class TfliteCornGate(context: Context) : CornGate {
 

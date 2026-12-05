@@ -26,6 +26,7 @@ import com.cornguard.app.location.GeoPoint
 import com.cornguard.app.model.CornGateResult
 import com.cornguard.app.model.DetectionResult
 import com.cornguard.app.model.ModelNotReadyException
+import com.cornguard.app.model.checkAll
 import com.cornguard.app.permissions.AppPermission
 import com.cornguard.app.ui.common.TimeFormat
 import com.cornguard.app.ui.common.runCatchingCancellable
@@ -63,7 +64,8 @@ import kotlinx.coroutines.withContext
  * the corn gate on the box ("Corn leaf detected") and photo quality ([LeafQuality]: sharpness,
  * light, glare, holding still), with unclear parts of the box shaded and one hint shown. There is no
  * shutter button: once the checks pass on a few checks in a row ([AutoCapture]), the photo is taken
- * by itself. Only the box is analysed and saved, because soil, sky and hands
+ * by itself. The corn gate checks both the whole view and the box (a close-up alone lets other
+ * plants' leaves through, see [checkAll]). Only the box is classified and saved, because soil, sky and hands
  * in the frame make the model call healthy leaves diseased (ML_V5_FIELD_RETRAINING.md §9). The box is
  * fixed on purpose: the models classify an image, they can't find leaves, and a close-up of one leaf
  * is what they were trained on.
@@ -340,8 +342,9 @@ class ScanFragment : Fragment() {
             val leaf = withContext(Dispatchers.Default) { LeafCameraController.cropToBox(photo, config.boxFraction, config.boxCenterY) }
             setProcessing(false)
             val taken = resolveCapture(takenAt) ?: return@launch
-            // The live camera checked the box, so the gate checks the box here too.
-            analyze(gateImage = leaf, leaf = leaf, taken = taken)
+            // As in the live check: the whole photo AND the box must look like corn. The box alone is a
+            // close-up, on which the gate takes other plants' leaves for corn (CornGate.checkAll).
+            analyze(gateViews = listOf(photo, leaf), leaf = leaf, taken = taken)
         }
     }
 
@@ -463,10 +466,11 @@ class ScanFragment : Fragment() {
         val taken = capture ?: return
         val leaf = binding.scanFrameView.cropToFrame() ?: return
         // Fallback path (phone's camera app): the gate checks the whole photo, as it was trained.
-        analyze(gateImage = photo, leaf = leaf, taken = taken)
+        analyze(gateViews = listOf(photo), leaf = leaf, taken = taken)
     }
 
-    private fun analyze(gateImage: Bitmap, leaf: Bitmap, taken: Capture) {
+    /** [gateViews]: what the corn gate checks; every view must pass ([checkAll]). */
+    private fun analyze(gateViews: List<Bitmap>, leaf: Bitmap, taken: Capture) {
         clearError()
         setProcessing(true)
         viewLifecycleOwner.lifecycleScope.launch {
@@ -474,7 +478,7 @@ class ScanFragment : Fragment() {
             // is never saved to history, and never opens the result sheet.
             val outcome = withContext(Dispatchers.Default) {
                 runCatching {
-                    val gate = ServiceLocator.cornGate?.check(gateImage)
+                    val gate = ServiceLocator.cornGate?.checkAll(*gateViews.toTypedArray())
                     if (gate != null && !gate.isCorn) {
                         ScanOutcome.NotCorn(gate)
                     } else {

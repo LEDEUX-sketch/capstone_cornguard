@@ -124,6 +124,29 @@ Scans are camera-only on this branch (no gallery). Only the fallback, used when 
 can't open, keeps the old input: the phone's camera app, then gate on the whole photo and disease
 model on the farmer's drag-box crop.
 
+**Gate on two views (2026-12-05, branch `feature/public-farm-outlines`).** Field report: the in-app
+camera let other plants' leaves through and the disease model then gave them random labels, while
+the fallback (gate on the whole photo) rejected them. Cause: the gate learned corn from whole photos
+and needs the surrounding plant; on a close-up of one leaf it can't tell corn from other long,
+ribbed leaves. Example: a banana leaf scored p(corn) 0.00 as a whole photo, 0.99 as a close crop.
+Filling a 75 % box with one leaf means holding the phone close, so the box is that close-up.
+
+Fix: the gate now checks **both the whole camera view and the leaf box**, live and at capture; the
+lowest score decides (`CornGate.checkAll`). The disease model and History still get the box only.
+The fallback is unchanged (whole photo).
+
+Measured on the same 121 photos, simulating distance by cutting the centre of each photo as the
+camera view (100 % / 70 % / 50 %) and the 0.75 box from that view (threshold 0.5):
+
+| Camera view | Not corn accepted (of 20): box only → both | Corn accepted (of 101): box only → both |
+|---|---|---|
+| 100 % (far) | 0 → 0 | 84 → 68 |
+| 70 % | 4 → 0 | 93 → 82 |
+| 50 % (close) | 4 → 1 | 88 → 82 |
+
+Whole photo alone (the fallback): 0 / 20 not corn, 71 / 101 corn. A simulation, not a validation:
+repeat with photos taken through the in-app camera, including other plants' leaves, before final claims.
+
 ## Training Augmentation
 
 Training-only augmentations described in the manuscript:
