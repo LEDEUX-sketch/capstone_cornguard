@@ -73,4 +73,35 @@ class BoundaryRecordingTest {
         r.reset()
         assertTrue(r.points.isEmpty())
     }
+
+    @Test
+    fun `fixes worse than 10 m are skipped`() {
+        val r = BoundaryRecording()
+        assertFalse(r.offer(at(0.0, 0.0), 15f))
+        assertTrue(r.offer(at(0.0, 0.0), 10f))
+    }
+
+    @Test
+    fun `the cleaned outline of a wobbly walk hugs the real edge`() {
+        // 100 m square walked with GPS that wobbles up to ±4 m sideways (fixed pattern, no randomness).
+        val wobble = doubleArrayOf(3.0, -2.0, 4.0, -3.5, 1.0, -4.0, 2.5, -1.0)
+        val r = BoundaryRecording()
+        var n = 0
+        fun w() = wobble[n++ % wobble.size]
+        for (i in 0 until 25) r.offer(at(w(), i * 4.0), 6f)
+        for (i in 0 until 25) r.offer(at(i * 4.0, 100.0 + w()), 6f)
+        for (i in 0 until 25) r.offer(at(100.0 + w(), 100.0 - i * 4.0), 6f)
+        for (i in 0 until 25) r.offer(at(100.0 - i * 4.0, w()), 6f)
+
+        fun offEdgeM(p: GeoPoint): Double {
+            val north = (p.lat - lat0) / metreLat
+            val east = (p.lng - lng0) / metreLng
+            return minOf(Math.abs(north), Math.abs(north - 100.0), Math.abs(east), Math.abs(east - 100.0))
+        }
+        val cleaned = r.cleaned()
+        assertTrue(cleaned.map(::offEdgeM).average() < r.points.map(::offEdgeM).average() / 2)
+        assertTrue(cleaned.size < r.points.size)
+        assertNull(r.problem())
+        assertEquals(10_000.0, FarmGeometry.areaSqM(cleaned), 600.0)
+    }
 }

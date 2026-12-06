@@ -125,14 +125,15 @@ class FarmBoundaryViewModel : ViewModel() {
     fun stop() {
         if (_state.value.phase != BoundaryPhase.RECORDING) return
         gpsJob?.cancel()
-        val points = recording.points
+        // Saved and shown from here on: the smoothed, simplified outline (raw fixes were only for the live line).
+        val points = recording.cleaned()
         val problem = recording.problem()
         _state.update {
             it.copy(
                 phase = BoundaryPhase.STOPPED,
                 points = points,
                 walkedM = recording.walkedM(),
-                areaSqM = recording.areaSqM(),
+                areaSqM = FarmGeometry.areaSqM(points),
                 gapToStartM = recording.gapToStartM(),
                 problem = problem,
                 resolving = problem == null,

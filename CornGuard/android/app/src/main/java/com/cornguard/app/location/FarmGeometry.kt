@@ -93,6 +93,80 @@ object FarmGeometry {
         return kept.take(maxPoints)
     }
 
+    /**
+     * Evens out GPS wobble along a walked path: each point becomes a weighted average of itself and
+     * up to [SMOOTH_RADIUS] neighbours on each side. Nearer neighbours count more (binomial weights),
+     * and so do more accurate fixes (weight 1/accuracy², the usual inverse-variance weighting), so one
+     * ±9 m fix can't drag the line away from its ±3 m neighbours. The first and last points are kept
+     * as walked so the start and the closing gap don't move. [accuracyM] lines up with [points];
+     * null = unknown, treated as [unknownAccuracyM].
+     */
+    fun smooth(points: List<GeoPoint>, accuracyM: List<Float?>, unknownAccuracyM: Float): List<GeoPoint> {
+        require(points.size == accuracyM.size) { "One accuracy per point" }
+        if (points.size < 3) return points
+        val inverseVariance = accuracyM.map { acc ->
+            val a = (acc ?: unknownAccuracyM).toDouble().coerceAtLeast(1.0)
+            1.0 / (a * a)
+        }
+        return points.indices.map { i ->
+            if (i == 0 || i == points.lastIndex) return@map points[i]
+            // Shrink the window near the ends so it stays centred on the point.
+            val r = minOf(SMOOTH_RADIUS, i, points.lastIndex - i)
+            var lat = 0.0
+            var lng = 0.0
+            var total = 0.0
+            for (k in -r..r) {
+                val w = SMOOTH_KERNEL[abs(k)] * inverseVariance[i + k]
+                lat += points[i + k].lat * w
+                lng += points[i + k].lng * w
+                total += w
+            }
+            GeoPoint(lat / total, lng / total)
+        }
+    }
+
+    /**
+     * Drops points that lie within [toleranceM] of the straight line between their neighbours
+     * (Douglas–Peucker), so a straight field edge is saved as a straight line instead of a zigzag.
+     * Corners and real bends are kept; the first and last points always are.
+     */
+    fun simplify(points: List<GeoPoint>, toleranceM: Double): List<GeoPoint> {
+        if (points.size < 3) return points
+        val xy = project(points, centroid(points))
+        val keep = BooleanArray(points.size)
+        keep[0] = true
+        keep[points.lastIndex] = true
+        val stack = ArrayDeque<Pair<Int, Int>>()
+        stack.addLast(0 to points.lastIndex)
+        while (stack.isNotEmpty()) {
+            val (first, last) = stack.removeLast()
+            if (last - first < 2) continue
+            val (ax, ay) = xy[first]
+            val (bx, by) = xy[last]
+            var farthest = -1
+            var farthestM = 0.0
+            for (i in first + 1 until last) {
+                val d = segmentDistance(xy[i].first, xy[i].second, ax, ay, bx, by)
+                if (d > farthestM) {
+                    farthestM = d
+                    farthest = i
+                }
+            }
+            if (farthest >= 0 && farthestM > toleranceM) {
+                keep[farthest] = true
+                stack.addLast(first to farthest)
+                stack.addLast(farthest to last)
+            }
+        }
+        return points.filterIndexed { i, _ -> keep[i] }
+    }
+
+    /** Neighbours on each side that [smooth] averages over (~6–10 m of walking at 3 m+ per point). */
+    private const val SMOOTH_RADIUS = 2
+
+    /** Binomial weights 6-4-1 for distance 0, 1, 2: the point itself counts most. */
+    private val SMOOTH_KERNEL = doubleArrayOf(6.0, 4.0, 1.0)
+
     private fun project(points: List<GeoPoint>, origin: GeoPoint): List<Pair<Double, Double>> {
         val cosLat = cos(origin.lat * PI / 180)
         val k = EARTH_RADIUS_M * PI / 180
